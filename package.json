@@ -1,0 +1,13 @@
+﻿{
+  "name": "tariq-ai",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "apps/web",
+    "apps/api",
+    "packages/shared"
+  ],
+  "scripts": {
+    "build": "echo \"Building Tariq AI\""
+  }
+}
