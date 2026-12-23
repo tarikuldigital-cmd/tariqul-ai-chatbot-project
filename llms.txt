@@ -1,6 +1,6 @@
-# Tariqul AI Chatbot Project
+# Tariq AI
 
-> A free, Bangla-first AI chatbot on the owner's own domain and brand. One chat box; a backend router sends each question to OpenAI, Gemini or Grok, or merges several answers. For everyone from first-time AI users to professional developers. Status: planning, no application code yet.
+> A free, Bangla-first AI chatbot at ai.tariqul.digital (not live yet). One chat box; a backend router sends each question to OpenAI, Gemini or Grok, or merges several answers. For everyone from first-time AI users to professional developers. Status: planning, no application code yet.
 
 Start with AGENTS.md. It is in English, separates owner decisions from proposals, and gives the build order with checks. The detailed specs below are in Bangla. If they conflict, AGENTS.md wins. Model names and prices date from December 2026 and must be verified before use.
 
