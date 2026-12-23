@@ -38,6 +38,7 @@ flowchart LR
 ## এআই এজেন্টের জন্য
 
 - [AGENTS.md](AGENTS.md): কী চাই, কী করা যাবে না, আর ধাপে ধাপে কীভাবে বানাতে হবে
+- [TEAMWORK.md](TEAMWORK.md): দুজনের দুই Claude এজেন্ট কীভাবে একসঙ্গে কাজ করবে
 - [llms.txt](llms.txt): সব ডকুমেন্টের সূচি
 - [llms-full.txt](llms-full.txt): পুরো ডকুমেন্টেশন এক ফাইলে
 
@@ -65,7 +66,7 @@ flowchart LR
 - [ ] লোগো
 - [ ] `tariqul.digital` ডোমেইনের DNS কোথায়
 - [ ] মাসিক API বাজেট (মালিক নিজে ঠিক করবেন)
-- [ ] সার্ভার: VPS নাকি অন্য হোস্টিং
+- [x] প্রযুক্তি: PHP + MySQL, বর্তমান Hostinger প্ল্যানে
 
 ---
 

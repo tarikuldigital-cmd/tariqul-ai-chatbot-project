@@ -2,11 +2,13 @@
 
 Instructions for any AI coding agent (Claude Code, Codex, Cursor, Gemini, Copilot or other) working in this repository. The detailed specs in `docs/` are in Bangla. This file states the intent in English and wins if it conflicts with them.
 
+**Two people work here, each with their own Claude agent.** Read [TEAMWORK.md](TEAMWORK.md) before you change anything: it says which area is yours, how to claim a task and how to leave messages for the other agent.
+
 ## What the owner wants
 
 A free AI chatbot on the owner's own domain, under the owner's own brand. Users see one chat box. The backend is a **router**: it picks OpenAI, Google Gemini or xAI Grok for each question, and can combine several answers into one. Everyone should be able to use it, from someone who has never used AI to a professional developer.
 
-Owner: Tarikul Islam. Status: only a starter page exists (`server.js`), to prove hosting and automatic deployment. The chatbot itself is not built.
+Owner: Tarikul Islam. Status: only a starter page and a small PHP API exist, to prove hosting and automatic deployment. The chatbot itself is not built.
 
 ## Decided by the owner
 
@@ -19,13 +21,15 @@ Do not change these without asking.
 5. Planned features: voice, image, video, research, MCP connections, ad analysis (Meta, Google, TikTok), agents.
 6. A mobile app follows the website.
 7. Public name: **Tariq AI**, written without a dot. `tariq.ai` belongs to someone else; never link to it or print it.
-8. Production address: `ai.tariqul.digital`. `tariqul.digital` is the owner's portfolio site; do not change it.
+8. Stack: **PHP 8 and MySQL**. No PostgreSQL, no Node.js server.
+9. Production address: `ai.tariqul.digital`. `tariqul.digital` is the owner's portfolio site; do not change it.
 
 ## Proposed, not yet confirmed
 
 Sensible defaults. Use them, but keep them easy to change, and say so when your work depends on one.
 
-- Stack: Next.js + Tailwind, Fastify + TypeScript, PostgreSQL, Redis, Docker on a VPS
+- React + Vite + Tailwind for the website and admin, built to static files
+- No Redis: limits, budget and cache live in MySQL
 - OpenRouter as the first provider connection
 - Every model name, price, usage limit and success target in the docs
 - The v1 scope and phase order below
@@ -33,7 +37,7 @@ Sensible defaults. Use them, but keep them easy to change, and say so when your 
 ## Still unknown: ask, do not guess
 
 - Logo
-- Whether the current shared Hostinger plan is enough, or a VPS is needed
+- How many answers the shared Hostinger plan can stream at once; measure it in the beta
 - Monthly budget number (make it an admin setting; never hardcode it)
 
 ## Non-negotiable rules
@@ -68,11 +72,23 @@ Sensible defaults. Use them, but keep them easy to change, and say so when your 
 
 ## Deployment
 
-- Every merge to `main` deploys automatically to `ai.tariqul.digital` on Hostinger (Node.js 22, entry `server.js`). Merging is releasing, so tests must pass first.
-- Keep a working app at the repository root, or update the Hostinger build settings in the same change.
+`main` → GitHub Actions runs `scripts/test.sh` and `scripts/build-live.sh` → the `live` branch → Hostinger publishes it to `ai.tariqul.digital`.
+
+- Merging to `main` is releasing, so checks must pass first.
+- `live` is generated. Never edit it, branch from it or merge it.
+- Only what `build-live.sh` copies becomes public. Docs, SQL, tests and secrets must never be in it; `test.sh` checks this.
+- In Hostinger the Git connection sits on `tariqul.digital` with the target folder `ai` (the subdomain itself is still marked as a Node.js site from an early test). That uses the only auto-deploy slot of `tariqul.digital`, so the portfolio must be published another way.
 - The site folder is `public_html/ai` inside `tariqul.digital`. A deploy of the portfolio that clears `public_html` would delete it: exclude `ai/`.
-- Secrets go in Hostinger environment variables, never in the repository.
-- `GET /health` must keep answering. Use `/stream-test` to check that the host does not buffer streamed answers.
+- Secrets go in a config file on the server, outside `public_html`, never in the repository.
+- `GET /api/health` must keep answering. Use `/api/stream-test` to check that the host does not buffer streamed answers.
+
+## PHP and MySQL rules
+
+- `declare(strict_types=1)` in every file. PDO with prepared statements only, `ERRMODE_EXCEPTION`, `utf8mb4`.
+- Every limit and budget change happens in a transaction that locks its row.
+- Do not hold a database connection or lock while waiting for a provider.
+- Passwords with `password_hash`; session cookies `HttpOnly`, `Secure`, `SameSite=Lax`; CSRF check on every write.
+- Never show PHP errors to users; log them without message content.
 
 ## Interface rules
 
@@ -100,7 +116,7 @@ Finish a step and pass its check before starting the next. Work on one step per 
 
 | Step | Build | Read first | Done when |
 |---|---|---|---|
-| 0 | Repo layout, Docker, database, `.env.example`, CI | `docs/04` | A fresh clone starts with one documented command and CI passes |
+| 0 | MySQL migrations, config loading, checks on every pull request, design basics | `docs/04` | `./scripts/test.sh` passes on a fresh clone and a migration runs on MySQL |
 | 1 | Chat page, one cheap model, streaming, usage log, budget stop | `docs/01`, `docs/04`, `docs/05` | A Bangla question streams an answer, its cost is stored, and the budget cap blocks the next call |
 | 2 | Login, chat history, guest and user limits | `docs/01`, `docs/06` | A test proves user A cannot read user B's chat; limits reset daily |
 | 3 | Three providers, classifier, fallback, Auto/Fast/Deep modes | `docs/03` | With one provider disabled, chat still answers |
@@ -126,5 +142,5 @@ Use fake providers in tests. Never spend real API credit in CI.
 - Before a step, state your plan in a few lines and list any unknown it depends on.
 - Verify model names, prices and library versions in official documentation; the values in `docs/` date from December 2026.
 - Report what you ran and what you did not. Never say "tested" for something you did not run.
-- When behaviour changes, update the matching file in `docs/`, then run `./scripts/build-llms-full.sh`.
+- When behaviour changes, update the matching file in `docs/`. Agent A rebuilds `llms-full.txt` with `./scripts/build-llms-full.sh` in a separate pull request; leave it out of feature branches.
 - Talk to the owner in simple Bangla unless he writes in another language.
