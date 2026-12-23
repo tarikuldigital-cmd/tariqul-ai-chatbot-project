@@ -19,10 +19,16 @@ function handle(string $method, string $path): void
         return;
     }
     match ($path) {
-        '/api/health' => respond(200, ['status' => 'ok', 'app' => 'tariq-ai']),
+        '/api/health' => respond(200, ['status' => 'ok', 'app' => 'tariq-ai', 'version' => version()]),
         '/api/stream-test' => streamTest(),
         default => respond(404, ['error' => ['code' => 'not_found']]),
     };
+}
+
+// The commit that is live, written by scripts/build-live.sh.
+function version(): string
+{
+    return trim((string) @file_get_contents(__DIR__ . '/version.txt')) ?: 'dev';
 }
 
 // Sends five lines slowly. If they arrive one by one, the host does not buffer streamed answers.
