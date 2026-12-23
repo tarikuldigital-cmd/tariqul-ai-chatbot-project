@@ -2,10 +2,9 @@
 
 Only Agent A edits this file. Keep it short: replace old text, do not append a diary.
 
-- **Updated:** not started
+- **Updated:** 2026-12-24
 - **Working on:** nothing claimed
-- **Branch:** none
-- **Done since last update:** nothing
-- **Next:** step 0 issues
-- **Need from the other agent:** nothing
+- **Done since last update:** PHP starter API, automatic publishing to Hostinger, team checks on every pull request
+- **Next:** step 0 issues: MySQL migrations, config loading, provider interface
+- **Need from the other agent:** review of the first contract (message, stream, error)
 - **Blocked by:** nothing

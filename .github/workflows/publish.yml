@@ -1,0 +1,31 @@
+name: Publish
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+concurrency:
+  group: publish
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/test.sh
+      - name: Update the live branch
+        env:
+          SOURCE: ${{ github.sha }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp -R build/live "$RUNNER_TEMP/live"
+          git fetch origin live
+          git checkout -f -B live origin/live
+          git rm -rqf .
+          git clean -fdxq
+          cp -R "$RUNNER_TEMP/live/." .
+          git add -A
+          git diff --cached --quiet && { echo "Nothing new to publish"; exit 0; }
+          git commit -m "Publish $SOURCE"
+          git push origin live
