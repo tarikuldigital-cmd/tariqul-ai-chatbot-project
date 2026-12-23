@@ -84,6 +84,7 @@ Sensible defaults. Use them, but keep them easy to change, and say so when your 
 - Merging to `main` is releasing, so checks must pass first.
 - `live` is generated. Never edit it, branch from it or merge it.
 - Only what `build-live.sh` copies becomes public. Docs, SQL, tests and secrets must never be in it; `test.sh` checks this.
+- In Hostinger the Git connection sits on `tariqul.digital` with the target folder `ai` (the subdomain itself is still marked as a Node.js site from an early test). That uses the only auto-deploy slot of `tariqul.digital`, so the portfolio must be published another way.
 - The site folder is `public_html/ai` inside `tariqul.digital`. A deploy of the portfolio that clears `public_html` would delete it: exclude `ai/`.
 - Secrets go in a config file on the server, outside `public_html`, never in the repository.
 - `GET /api/health` must keep answering. Use `/api/stream-test` to check that the host does not buffer streamed answers.
