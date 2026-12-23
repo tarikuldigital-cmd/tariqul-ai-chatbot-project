@@ -19,6 +19,7 @@ code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 
 curl -s "$base/" | grep -q '<title>Tariq AI' || fail "home page"
 curl -s "$base/api/health" | grep -q '"status":"ok"' || fail "health"
+curl -s "$base/api/health" | grep -q "\"version\":\"$(git rev-parse --short HEAD)\"" || fail "version"
 [ "$(code "$base/api/nope")" = 404 ] || fail "unknown path must be 404"
 [ "$(code -X POST "$base/api/health")" = 405 ] || fail "POST must be 405"
 first=$(curl -sN -o /dev/null -w '%{time_starttransfer} %{time_total}' "$base/api/stream-test")

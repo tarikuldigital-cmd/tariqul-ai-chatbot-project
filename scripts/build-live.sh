@@ -11,6 +11,7 @@ else
   cp -R web/public/. build/live/
 fi
 cp -R api/index.php api/.htaccess api/src build/live/api/
+git rev-parse --short HEAD > build/live/api/src/version.txt
 [ -d api/vendor ] && cp -R api/vendor build/live/api/ && echo 'Require all denied' > build/live/api/vendor/.htaccess
 cat > build/live/.htaccess <<'H'
 Options -Indexes
