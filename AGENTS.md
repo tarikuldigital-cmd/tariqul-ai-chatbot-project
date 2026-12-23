@@ -18,6 +18,8 @@ Do not change these without asking.
 4. Developers are included: writing code through to working on projects.
 5. Planned features: voice, image, video, research, MCP connections, ad analysis (Meta, Google, TikTok), agents.
 6. A mobile app follows the website.
+7. Public name: **Tariq AI**, written without a dot. `tariq.ai` belongs to someone else; never link to it or print it.
+8. Production address: `ai.tariqul.digital`. `tariqul.digital` is the owner's portfolio site; do not change it.
 
 ## Proposed, not yet confirmed
 
@@ -30,9 +32,8 @@ Sensible defaults. Use them, but keep them easy to change, and say so when your 
 
 ## Still unknown: ask, do not guess
 
-- Production domain
-- Public product name and logo
-- Hosting account
+- Logo
+- Hosting account, and where DNS for `tariqul.digital` is managed
 - Monthly budget number (make it an admin setting; never hardcode it)
 
 ## Non-negotiable rules
