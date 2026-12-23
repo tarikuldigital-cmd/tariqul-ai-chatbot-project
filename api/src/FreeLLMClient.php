@@ -1,6 +1,4 @@
-﻿<?php
-declare(strict_types=1);
-
+﻿<?php declare(strict_types=1);
 // FreeLLMAPI Gateway Client for Tariq AI
 // Connected to ai.bunonfabrics.com
 
