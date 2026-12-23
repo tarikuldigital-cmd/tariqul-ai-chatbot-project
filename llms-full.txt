@@ -13,7 +13,7 @@ Instructions for any AI coding agent (Claude Code, Codex, Cursor, Gemini, Copilo
 
 A free AI chatbot on the owner's own domain, under the owner's own brand. Users see one chat box. The backend is a **router**: it picks OpenAI, Google Gemini or xAI Grok for each question, and can combine several answers into one. Everyone should be able to use it, from someone who has never used AI to a professional developer.
 
-Owner: Tarikul Islam. Status: planning; no application code exists yet.
+Owner: Tarikul Islam. Status: only a starter page exists (`server.js`), to prove hosting and automatic deployment. The chatbot itself is not built.
 
 ## Decided by the owner
 
@@ -40,7 +40,7 @@ Sensible defaults. Use them, but keep them easy to change, and say so when your 
 ## Still unknown: ask, do not guess
 
 - Logo
-- Hosting account, and where DNS for `tariqul.digital` is managed
+- Whether the current shared Hostinger plan is enough, or a VPS is needed
 - Monthly budget number (make it an admin setting; never hardcode it)
 
 ## Non-negotiable rules
@@ -72,6 +72,14 @@ Sensible defaults. Use them, but keep them easy to change, and say so when your 
 - Never claim the models are the owner's own. Disclose which providers are used.
 - Never generate fake reviews or fake scarcity, or invent product facts. Ask for what is missing.
 - Never label an answer "verified" because several models agree.
+
+## Deployment
+
+- Every merge to `main` deploys automatically to `ai.tariqul.digital` on Hostinger (Node.js 22, entry `server.js`). Merging is releasing, so tests must pass first.
+- Keep a working app at the repository root, or update the Hostinger build settings in the same change.
+- The site folder is `public_html/ai` inside `tariqul.digital`. A deploy of the portfolio that clears `public_html` would delete it: exclude `ai/`.
+- Secrets go in Hostinger environment variables, never in the repository.
+- `GET /health` must keep answering. Use `/stream-test` to check that the host does not buffer streamed answers.
 
 ## Interface rules
 
