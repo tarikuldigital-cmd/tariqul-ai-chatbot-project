@@ -2,6 +2,8 @@
 
 Instructions for any AI coding agent (Claude Code, Codex, Cursor, Gemini, Copilot or other) working in this repository. The detailed specs in `docs/` are in Bangla. This file states the intent in English and wins if it conflicts with them.
 
+**Two people work here, each with their own Claude agent.** Read [TEAMWORK.md](TEAMWORK.md) before you change anything: it says which area is yours, how to claim a task and how to leave messages for the other agent.
+
 ## What the owner wants
 
 A free AI chatbot on the owner's own domain, under the owner's own brand. Users see one chat box. The backend is a **router**: it picks OpenAI, Google Gemini or xAI Grok for each question, and can combine several answers into one. Everyone should be able to use it, from someone who has never used AI to a professional developer.
@@ -126,5 +128,5 @@ Use fake providers in tests. Never spend real API credit in CI.
 - Before a step, state your plan in a few lines and list any unknown it depends on.
 - Verify model names, prices and library versions in official documentation; the values in `docs/` date from December 2026.
 - Report what you ran and what you did not. Never say "tested" for something you did not run.
-- When behaviour changes, update the matching file in `docs/`, then run `./scripts/build-llms-full.sh`.
+- When behaviour changes, update the matching file in `docs/`. Agent A rebuilds `llms-full.txt` with `./scripts/build-llms-full.sh` in a separate pull request; leave it out of feature branches.
 - Talk to the owner in simple Bangla unless he writes in another language.

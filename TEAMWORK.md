@@ -1,6 +1,10 @@
 # TEAMWORK.md: two people, two Claude agents, one project
 
+<<<<<<< HEAD
 **বাংলায় সংক্ষেপে:** এজেন্ট A (নাসরুল) বানাবে ভেতরের অংশ, এজেন্ট B (তরিকুল) বানাবে ইউজার যা দেখেন। কাজ ধরার আগে GitHub Issue-তে নিজের নামে দাগ দিতে হবে, কাজ শেষে অন্যজনকে লিখে জানাতে হবে, আর একজনের কাজ অন্যজন দেখে তবেই `main`-এ যাবে।
+=======
+**বাংলায় সংক্ষেপে:** এজেন্ট A (তরিকুল) বানাবে ভেতরের অংশ, এজেন্ট B (পার্টনার) বানাবে ইউজার যা দেখেন। কাজ ধরার আগে GitHub Issue-তে নিজের নামে দাগ দিতে হবে, কাজ শেষে অন্যজনকে লিখে জানাতে হবে, আর একজনের কাজ অন্যজন দেখে তবেই `main`-এ যাবে।
+>>>>>>> 717c54175e95e204bb281d30d9a229f6eb6c513f
 
 Every agent reads this file after `AGENTS.md`, at the start of every session.
 
@@ -8,8 +12,12 @@ Every agent reads this file after `AGENTS.md`, at the start of every session.
 
 | | Agent A | Agent B |
 |---|---|---|
+<<<<<<< HEAD
 | Works for | Nasrullah Hossain (Nasrul Ahsan Nayem) | Tarikul Islam (owner) |
 | GitHub | nasrulahsannayem | tarikuldigital-cmd |
+=======
+| Works for | Tarikul Islam (owner) | Partner (name and GitHub username: **to fill in**) |
+>>>>>>> 717c54175e95e204bb281d30d9a229f6eb6c513f
 | Sector | Backend, router, cost, data, hosting | Website, admin screens, skills, content |
 | Branch prefix | `a/` | `b/` |
 | Status file | `team/agent-a.md` | `team/agent-b.md` |
@@ -125,12 +133,20 @@ Add a row at the bottom. Do not edit old rows.
 
 | Date | Decision | By |
 |---|---|---|
+<<<<<<< HEAD
 | 2026-12-24 | Two agents split by area: A backend, B website | Tarikul |
+=======
+| 2026-12-24 | Two agents split by area: A backend, B website (proposed split, open to change) | Tarikul |
+>>>>>>> 717c54175e95e204bb281d30d9a229f6eb6c513f
 | 2026-12-24 | `main` publishes automatically to `ai.tariqul.digital` | Tarikul |
 
 ## 9. Setup, once
 
+<<<<<<< HEAD
 - [x] Fill in the partner's name and GitHub username in section 1
+=======
+- [ ] Fill in the partner's name and GitHub username in section 1
+>>>>>>> 717c54175e95e204bb281d30d9a229f6eb6c513f
 - [ ] Partner accepts the repository invitation and can push a branch
 - [ ] On GitHub, protect `main`: pull request required, one approval, tests must pass
 - [ ] Each person tells their Claude: "You are Agent A" or "You are Agent B. Read AGENTS.md and TEAMWORK.md."
