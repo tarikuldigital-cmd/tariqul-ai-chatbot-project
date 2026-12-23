@@ -43,6 +43,7 @@ flowchart LR
 7. [কাজের ধাপ](docs/07-roadmap.md)
 8. [অ্যাডভান্স ফিচার: ছবি, ভয়েস, ভিডিও, গবেষণা](docs/08-advanced-features.md)
 9. [মোবাইল অ্যাপ](docs/09-mobile-app.md)
+10. [MCP, বিজ্ঞাপন বিশ্লেষণ ও এজেন্ট](docs/10-mcp-marketing-agents.md)
 
 ## এখনো ঠিক করা বাকি
 
