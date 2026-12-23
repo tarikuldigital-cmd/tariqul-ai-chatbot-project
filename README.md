@@ -44,6 +44,7 @@ flowchart LR
 8. [অ্যাডভান্স ফিচার: ছবি, ভয়েস, ভিডিও, গবেষণা](docs/08-advanced-features.md)
 9. [মোবাইল অ্যাপ](docs/09-mobile-app.md)
 10. [MCP, বিজ্ঞাপন বিশ্লেষণ ও এজেন্ট](docs/10-mcp-marketing-agents.md)
+11. [মানুষ যেন ব্যবহার করে: আইডিয়া মেশিন ও প্রচার](docs/11-growth-ideas.md)
 
 ## এখনো ঠিক করা বাকি
 
