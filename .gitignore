@@ -1,8 +1,10 @@
 .env
 .env.*
 !.env.example
+config.local.php
 node_modules/
-.next/
+vendor/
 dist/
+build/
 *.log
 .worktrees

@@ -1,5 +1,7 @@
 **Agent:** A / B   **Issue:** #
 
+**Shared config, database or dependency changes:** none
+
 ## What changed
 
 ## How to try it
