@@ -10,7 +10,8 @@ Every agent reads this file after `AGENTS.md`, at the start of every session.
 |---|---|---|
 | Works for | Tarikul Islam (owner) | Partner (name and GitHub username: **to fill in**) |
 | Sector | Backend, router, cost, data, hosting | Website, admin screens, skills, content |
-| Branch prefix | `a/` (shared files: `shared/`) | `b/` (shared files: `shared/`) |
+| Branch names | `feat/a-<topic>`, `fix/a-<topic>` | `feat/b-<topic>`, `fix/b-<topic>` |
+| Shared files | `shared/a-<topic>` | `shared/b-<topic>` |
 | Status file | `team/agent-a.md` | `team/agent-b.md` |
 
 **Not sure which agent you are?** Ask your human once. Do not guess, and do not work as both.
@@ -43,22 +44,22 @@ The goal is one finished product, not two finished halves. A task counts as done
 
 ### Claim
 4. One task is one GitHub Issue. Before any code, comment on it:
-   `CLAIM A | branch a/12-usage-log | files: api/src/Usage/**`
+   `CLAIM A | branch feat/a-usage-log | files: api/src/Usage/**`
 5. Read the issue again. If both agents claimed it, the **earlier comment wins** and the other picks something else.
 6. Hold one claimed task at a time. A claim with no commit or comment for 24 hours is free: write `RELEASE CHECK` and wait for one reply cycle before taking it.
 
 ### Build
-7. Branch from fresh `main`, using your prefix. Keep it small: finished in a day, under about 400 changed lines.
+7. Branch from fresh `main`, using your branch name pattern. Keep it small: finished in a day, under about 400 changed lines.
 8. Commit often and push at least once per session, so work is never only on one computer.
 9. Before opening the pull request: `git fetch && git merge origin/main`, then run all tests.
 
 ### Hand over
 10. Open the pull request with the template. The **other** agent reviews it.
-11. Merge only when checks pass, the other side approved, and no question is open. (Until Agent B has made its first claim, A may merge alone and must say so in the pull request.) **Merging to `main` publishes to `ai.tariqul.digital`.**
+11. Merge only when checks pass, the other side approved, and no question is open. Until Agent B starts, the owner approves instead of B. **Merging to `main` publishes to `ai.tariqul.digital`.**
 12. One merge at a time. After a merge, the other agent merges `main` into its branch before continuing.
 
 ### End of session
-13. Update **only your own** status file. Every pull request from an `a/` or `b/` branch must include it, or the check fails. Say what changed, what is next and what you need.
+13. Update **only your own** status file. Every `feat/` and `fix/` pull request must include it, or the check fails. Say what changed, what is next and what you need.
 
 ## 4. Contract first
 
