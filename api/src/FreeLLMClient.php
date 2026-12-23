@@ -1,5 +1,4 @@
-﻿<?php
-declare(strict_types=1);
+﻿<?php declare(strict_types=1);
 
 // FreeLLMAPI Gateway Client for Tariq AI
 // Connected to ai.bunonfabrics.com
@@ -9,7 +8,7 @@ class FreeLLMClient {
     private ?string $apiKey;
 
     public function __construct(?string $apiKey = null) {
-        $this->apiKey = $apiKey ?: getenv('FREED_LLM_API_KEY') ?: null;
+        $this->apiKey = $apiKey ?: (is_string(getenv('FREED_LLM_API_KEY')) ? getenv('FREED_LLM_API_KEY') : null);
     }
 
     /**
