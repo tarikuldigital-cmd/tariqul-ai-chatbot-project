@@ -1,0 +1,31 @@
+# Tariqul AI Chatbot Project
+
+> A free, Bangla-first AI chatbot on the owner's own domain and brand. One chat box; a backend router sends each question to OpenAI, Gemini or Grok, or merges several answers. For everyone from first-time AI users to professional developers. Status: planning, no application code yet.
+
+Start with AGENTS.md. It is in English, separates owner decisions from proposals, and gives the build order with checks. The detailed specs below are in Bangla. If they conflict, AGENTS.md wins. Model names and prices date from December 2026 and must be verified before use.
+
+## Start here
+
+- [AGENTS.md](AGENTS.md): Intent, hard rules, unknowns, and the step-by-step build course
+- [llms-full.txt](llms-full.txt): Everything in one file, for agents that can load only one
+- [README](README.md): Short overview in Bangla
+
+## Needed for v1
+
+- [Frontend features](docs/01-frontend-features.md): Home and chat pages, answer modes, skills, accounts
+- [Backend and admin](docs/02-backend-admin.md): Backend modules, admin panel, roles
+- [Router algorithm](docs/03-router-algorithm.md): Classification, model choice, fallback, merged answers
+- [Architecture](docs/04-architecture.md): Stack, folders, database tables, API endpoints, environment variables
+- [Cost and limits](docs/05-cost-and-limits.md): Cost per message, free limits, budget rules
+- [Security and terms](docs/06-security-and-terms.md): Security checklist, provider terms, user data
+- [Roadmap](docs/07-roadmap.md): Phases and exit checks
+- [Growth ideas](docs/11-growth-ideas.md): Idea machine, repeat-use tools, sharing, success metrics
+- [E-commerce hub](docs/12-ecommerce-hub.md): Product kit, profit calculator, order parsing, WhatsApp rules
+- [User levels](docs/13-user-levels.md): Easy and pro mode, answer depth, beginner onboarding
+
+## Optional
+
+- [Advanced features](docs/08-advanced-features.md): Memory, images, voice, video, research, multi-model teamwork
+- [Mobile app](docs/09-mobile-app.md): PWA, Android, iPhone, store rules
+- [MCP, ads and agents](docs/10-mcp-marketing-agents.md): Tool connections, ad analysis, approval rules
+- [Developer hub](docs/14-developer-hub.md): Code chat, preview, sandbox, GitHub agent
