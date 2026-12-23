@@ -1,0 +1,8 @@
+{
+  "name": "Tariq AI",
+  "description": "Tariq AI - Free AI chatbot in Bangla supporting multiple AI providers, smart router, easy/pro mode, and skills.",
+  "requestPermissions": [],
+  "capabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
