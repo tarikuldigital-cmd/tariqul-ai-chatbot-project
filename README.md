@@ -38,6 +38,7 @@ flowchart LR
 ## এআই এজেন্টের জন্য
 
 - [AGENTS.md](AGENTS.md): কী চাই, কী করা যাবে না, আর ধাপে ধাপে কীভাবে বানাতে হবে
+- [TEAMWORK.md](TEAMWORK.md): দুজনের দুই Claude এজেন্ট কীভাবে একসঙ্গে কাজ করবে
 - [llms.txt](llms.txt): সব ডকুমেন্টের সূচি
 - [llms-full.txt](llms-full.txt): পুরো ডকুমেন্টেশন এক ফাইলে
 
