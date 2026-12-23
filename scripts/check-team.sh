@@ -14,11 +14,11 @@ owner_of() {
 }
 
 case "$branch" in
-  a/docs-bundle*) allowed="generated a" ;;
-  a/*) allowed="a" ;;
-  b/*) allowed="b" ;;
-  shared/*) allowed="shared" ;;
-  *) echo "Branch must start with a/, b/ or shared/ (got: $branch)"; exit 1 ;;
+  a/docs-bundle*) allowed="generated a"; dev="" ;;
+  feat/a-*|fix/a-*|a/*) allowed="a"; dev=a ;;
+  feat/b-*|fix/b-*|b/*) allowed="b"; dev=b ;;
+  shared/*) allowed="shared"; dev="" ;;
+  *) echo "Branch must be feat/<a|b>-<topic>, fix/<a|b>-<topic> or shared/<a|b>-<topic> (got: $branch)"; exit 1 ;;
 esac
 
 files=$(git -c core.quotePath=false diff --name-only --no-renames "$base...HEAD")
@@ -32,11 +32,9 @@ while IFS= read -r f; do
   esac
 done <<< "$files"
 
-case "$branch" in
-  a/docs-bundle*|shared/*) ;;
-  a/*|b/*)
-    status="team/agent-${branch%%/*}.md"
-    grep -qxF "$status" <<< "$files" || { echo "MISSING UPDATE: say what you changed in $status"; bad=1; } ;;
-esac
+if [ -n "$dev" ]; then
+  status="team/agent-$dev.md"
+  grep -qxF "$status" <<< "$files" || { echo "MISSING UPDATE: say what you changed in $status"; bad=1; }
+fi
 [ "$bad" = 0 ] && echo "Team rules OK"
 exit "$bad"
