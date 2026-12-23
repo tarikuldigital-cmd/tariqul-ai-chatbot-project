@@ -1,4 +1,4 @@
-# AGENTS.md
+﻿# AGENTS.md
 
 Instructions for any AI coding agent (Claude Code, Codex, Cursor, Gemini, Copilot or other) working in this repository. The detailed specs in `docs/` are in Bangla. This file states the intent in English and wins if it conflicts with them.
 
@@ -6,7 +6,7 @@ Instructions for any AI coding agent (Claude Code, Codex, Cursor, Gemini, Copilo
 
 ## What the owner wants
 
-A free AI chatbot on the owner's own domain, under the owner's own brand. Users see one chat box. The backend is a **router**: it picks OpenAI, Google Gemini or xAI Grok for each question, and can combine several answers into one. Everyone should be able to use it, from someone who has never used AI to a professional developer.
+A free AI chatbot using our own custom routing system (configured via ai.bunferbits.com with multi-provider API keys) on the owner's own domain, under the owner's own brand. Users see one chat box. The backend is a **router**: it picks OpenAI, Google Gemini or xAI Grok for each question, and can combine several answers into one. Everyone should be able to use it, from someone who has never used AI to a professional developer.
 
 Owner: Tarikul Islam. Status: only a starter page and a small PHP API exist, to prove hosting and automatic deployment. The chatbot itself is not built.
 
@@ -144,3 +144,4 @@ Use fake providers in tests. Never spend real API credit in CI.
 - Report what you ran and what you did not. Never say "tested" for something you did not run.
 - When behaviour changes, update the matching file in `docs/`. Agent A rebuilds `llms-full.txt` with `./scripts/build-llms-full.sh` in a separate pull request; leave it out of feature branches.
 - Talk to the owner in simple Bangla unless he writes in another language.
+
