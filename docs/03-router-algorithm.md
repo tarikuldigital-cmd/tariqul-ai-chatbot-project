@@ -83,24 +83,34 @@ Gemini-র নিজস্ব Google Search ফিচারের ফলাফ�
 
 ## কোডের খসড়া
 
-```ts
-async function handleMessage(user, chat, input) {
-  await limits.reserve(user);            // লিমিট শেষ হলে এখানেই থামে
-  await budget.assertAvailable();
-  await safety.check(input.text);
+```php
+function handleMessage(User $user, Chat $chat, Input $input): Generator
+{
+    $this->limits->reserve($user);        // লিমিট শেষ হলে এখানেই থামে
+    $this->budget->assertAvailable();
+    $this->safety->check($input->text);
 
-  const task = input.mode === "auto" ? await classify(input.text) : fromMode(input);
-  const route = await routes.find(task); // { primary, fallback, maxOutputTokens }
+    $task  = $input->mode === 'auto' ? $this->classifier->classify($input->text) : Task::fromMode($input);
+    $route = $this->routes->find($task);  // primary, fallback, maxOutputTokens
 
-  for (const model of [route.primary, route.fallback]) {
-    if (!health.isUp(model.provider)) continue;
-    try {
-      return await providers[model.provider].stream(model, chat, route.maxOutputTokens);
-    } catch (err) {
-      health.recordFailure(model.provider);
-      if (!isRetryable(err)) throw err;
+    foreach ([$route->primary, $route->fallback] as $model) {
+        if (!$this->health->isUp($model->provider)) {
+            continue;
+        }
+        $started = false;
+        try {
+            foreach ($this->providers[$model->provider]->stream($model, $chat->messages, $route->maxOutputTokens) as $chunk) {
+                $started = true;
+                yield $chunk;
+            }
+            return;
+        } catch (ProviderException $e) {
+            $this->health->recordFailure($model->provider);
+            if ($started || !$e->isRetryable()) {
+                throw $e;                 // লেখা শুরু হয়ে গেলে মডেল বদলানো যাবে না
+            }
+        }
     }
-  }
-  throw new AllProvidersFailed();
+    throw new AllProvidersFailed();
 }
 ```

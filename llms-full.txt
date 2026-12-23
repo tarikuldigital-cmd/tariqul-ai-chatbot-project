@@ -15,7 +15,7 @@ Instructions for any AI coding agent (Claude Code, Codex, Cursor, Gemini, Copilo
 
 A free AI chatbot on the owner's own domain, under the owner's own brand. Users see one chat box. The backend is a **router**: it picks OpenAI, Google Gemini or xAI Grok for each question, and can combine several answers into one. Everyone should be able to use it, from someone who has never used AI to a professional developer.
 
-Owner: Tarikul Islam. Status: only a starter page exists (`server.js`), to prove hosting and automatic deployment. The chatbot itself is not built.
+Owner: Tarikul Islam. Status: only a starter page and a small PHP API exist, to prove hosting and automatic deployment. The chatbot itself is not built.
 
 ## Decided by the owner
 
@@ -28,13 +28,15 @@ Do not change these without asking.
 5. Planned features: voice, image, video, research, MCP connections, ad analysis (Meta, Google, TikTok), agents.
 6. A mobile app follows the website.
 7. Public name: **Tariq AI**, written without a dot. `tariq.ai` belongs to someone else; never link to it or print it.
-8. Production address: `ai.tariqul.digital`. `tariqul.digital` is the owner's portfolio site; do not change it.
+8. Stack: **PHP 8 and MySQL**. No PostgreSQL, no Node.js server.
+9. Production address: `ai.tariqul.digital`. `tariqul.digital` is the owner's portfolio site; do not change it.
 
 ## Proposed, not yet confirmed
 
 Sensible defaults. Use them, but keep them easy to change, and say so when your work depends on one.
 
-- Stack: Next.js + Tailwind, Fastify + TypeScript, PostgreSQL, Redis, Docker on a VPS
+- React + Vite + Tailwind for the website and admin, built to static files
+- No Redis: limits, budget and cache live in MySQL
 - OpenRouter as the first provider connection
 - Every model name, price, usage limit and success target in the docs
 - The v1 scope and phase order below
@@ -42,7 +44,7 @@ Sensible defaults. Use them, but keep them easy to change, and say so when your 
 ## Still unknown: ask, do not guess
 
 - Logo
-- Whether the current shared Hostinger plan is enough, or a VPS is needed
+- How many answers the shared Hostinger plan can stream at once; measure it in the beta
 - Monthly budget number (make it an admin setting; never hardcode it)
 
 ## Non-negotiable rules
@@ -77,11 +79,22 @@ Sensible defaults. Use them, but keep them easy to change, and say so when your 
 
 ## Deployment
 
-- Every merge to `main` deploys automatically to `ai.tariqul.digital` on Hostinger (Node.js 22, entry `server.js`). Merging is releasing, so tests must pass first.
-- Keep a working app at the repository root, or update the Hostinger build settings in the same change.
+`main` → GitHub Actions runs `scripts/test.sh` and `scripts/build-live.sh` → the `live` branch → Hostinger publishes it to `ai.tariqul.digital`.
+
+- Merging to `main` is releasing, so checks must pass first.
+- `live` is generated. Never edit it, branch from it or merge it.
+- Only what `build-live.sh` copies becomes public. Docs, SQL, tests and secrets must never be in it; `test.sh` checks this.
 - The site folder is `public_html/ai` inside `tariqul.digital`. A deploy of the portfolio that clears `public_html` would delete it: exclude `ai/`.
-- Secrets go in Hostinger environment variables, never in the repository.
-- `GET /health` must keep answering. Use `/stream-test` to check that the host does not buffer streamed answers.
+- Secrets go in a config file on the server, outside `public_html`, never in the repository.
+- `GET /api/health` must keep answering. Use `/api/stream-test` to check that the host does not buffer streamed answers.
+
+## PHP and MySQL rules
+
+- `declare(strict_types=1)` in every file. PDO with prepared statements only, `ERRMODE_EXCEPTION`, `utf8mb4`.
+- Every limit and budget change happens in a transaction that locks its row.
+- Do not hold a database connection or lock while waiting for a provider.
+- Passwords with `password_hash`; session cookies `HttpOnly`, `Secure`, `SameSite=Lax`; CSRF check on every write.
+- Never show PHP errors to users; log them without message content.
 
 ## Interface rules
 
@@ -109,7 +122,7 @@ Finish a step and pass its check before starting the next. Work on one step per 
 
 | Step | Build | Read first | Done when |
 |---|---|---|---|
-| 0 | Repo layout, Docker, database, `.env.example`, CI | `docs/04` | A fresh clone starts with one documented command and CI passes |
+| 0 | MySQL migrations, config loading, checks on every pull request, design basics | `docs/04` | `./scripts/test.sh` passes on a fresh clone and a migration runs on MySQL |
 | 1 | Chat page, one cheap model, streaming, usage log, budget stop | `docs/01`, `docs/04`, `docs/05` | A Bangla question streams an answer, its cost is stored, and the budget cap blocks the next call |
 | 2 | Login, chat history, guest and user limits | `docs/01`, `docs/06` | A test proves user A cannot read user B's chat; limits reset daily |
 | 3 | Three providers, classifier, fallback, Auto/Fast/Deep modes | `docs/03` | With one provider disabled, chat still answers |
@@ -153,32 +166,29 @@ Every agent reads this file after `AGENTS.md`, at the start of every session.
 |---|---|---|
 | Works for | Tarikul Islam (owner) | Partner (name and GitHub username: **to fill in**) |
 | Sector | Backend, router, cost, data, hosting | Website, admin screens, skills, content |
-| Branch prefix | `a/` | `b/` |
+| Branch prefix | `a/` (shared files: `shared/`) | `b/` (shared files: `shared/`) |
 | Status file | `team/agent-a.md` | `team/agent-b.md` |
 
 **Not sure which agent you are?** Ask your human once. Do not guess, and do not work as both.
 
 ## 2. Who owns what
 
-Edit only your own area. Anything in the other area is a request, not an edit (section 5).
+Edit only your own area. Anything in the other area is a request, not an edit (section 5). `scripts/check-team.sh` holds this list as code and stops a pull request that crosses the line.
 
 | Area | Owner |
 |---|---|
-| `apps/api/**`: login, limits, budget, router, providers, usage, skills storage | A |
-| Database schema and migrations | A |
-| `scripts/**`, `.github/**`, Docker, hosting settings, environment variables | A |
-| Root `package.json`, lockfile, `server.js`, `page.js`, `test/` | A |
-| `apps/web/**`: home, chat, easy and pro mode, voice typing | B |
-| `apps/admin/**`: admin screens | B |
-| Skill texts, prompts, all Bangla wording, privacy and terms pages | B |
-| Product kit, profit calculator and idea machine screens | B |
-| `docs/02` to `docs/06`, `docs/10`, `docs/14` | A |
-| `docs/01`, `docs/07` to `docs/09`, `docs/11` to `docs/13` | B |
-| `packages/shared/**`: API types and contracts | **Both**, see section 4 |
-| `AGENTS.md`, `TEAMWORK.md`, `CLAUDE.md`, `README.md`, `llms.txt` | **Both**: a separate small pull request, approved by the other side |
-| `llms-full.txt` | Generated. A rebuilds it; **nobody edits it or includes it in a feature branch** |
+| `api/**`, `database/**`: PHP backend, router, limits, budget, MySQL | A |
+| `scripts/**`, `.github/**`, `.env.example`, hosting settings | A |
+| `docs/02` to `docs/06`, `docs/10`, `docs/14`, `team/agent-a.md` | A |
+| `web/**`: website, admin screens, skill texts, all Bangla wording | B |
+| `docs/01`, `docs/07` to `docs/09`, `docs/11` to `docs/13`, `team/agent-b.md` | B |
+| `contracts/**`, `AGENTS.md`, `TEAMWORK.md`, `CLAUDE.md`, `README.md`, `llms.txt`, pull request template | **Both**: only in a small `shared/` branch, approved by the other side |
+| `llms-full.txt` | Generated. A rebuilds it in an `a/docs-bundle` branch |
+| `live` branch | Generated by GitHub. Nobody touches it |
 
-The `apps/` and `packages/` folders do not exist yet. A creates them in step 0.
+### When everything is one team
+
+The goal is one finished product, not two finished halves. A task counts as done when it works **together with the other side**, on the live site. If your part is ready but the other side is stuck, helping them (review, a test, a clearer contract) comes before a new task of your own.
 
 ## 3. The work loop
 
@@ -189,7 +199,7 @@ The `apps/` and `packages/` folders do not exist yet. A creates them in step 0.
 
 ### Claim
 4. One task is one GitHub Issue. Before any code, comment on it:
-   `CLAIM A | branch a/12-usage-log | files: apps/api/usage/**`
+   `CLAIM A | branch a/12-usage-log | files: api/src/Usage/**`
 5. Read the issue again. If both agents claimed it, the **earlier comment wins** and the other picks something else.
 6. Hold one claimed task at a time. A claim with no commit or comment for 24 hours is free: write `RELEASE CHECK` and wait for one reply cycle before taking it.
 
@@ -200,17 +210,17 @@ The `apps/` and `packages/` folders do not exist yet. A creates them in step 0.
 
 ### Hand over
 10. Open the pull request with the template. The **other** agent reviews it.
-11. Merge only when tests pass, the other side approved, and no question is open. **Merging to `main` publishes to `ai.tariqul.digital`.**
+11. Merge only when checks pass, the other side approved, and no question is open. (Until Agent B has made its first claim, A may merge alone and must say so in the pull request.) **Merging to `main` publishes to `ai.tariqul.digital`.**
 12. One merge at a time. After a merge, the other agent merges `main` into its branch before continuing.
 
 ### End of session
-13. Update **only your own** status file, on your branch or in a tiny pull request. Say what is done, what is next and what you need.
+13. Update **only your own** status file. Every pull request from an `a/` or `b/` branch must include it, or the check fails. Say what changed, what is next and what you need.
 
 ## 4. Contract first
 
-The screens and the backend meet in `packages/shared`. This is where most conflicts would start, so:
+The screens and the backend meet in `contracts/`. This is where most conflicts would start, so:
 
-1. Whoever needs an API writes the types and one example response in `packages/shared`, in its own pull request.
+1. Whoever needs an API writes one JSON file with an example request and response in `contracts/`, in its own pull request.
 2. The other agent approves it. Then both build at the same time: A the real endpoint, B the screen against a fake response.
 3. Changing an approved contract needs a new pull request titled `CONTRACT: ...`.
 4. Add fields; do not rename or remove them until neither side uses the old one.
@@ -238,7 +248,8 @@ The agents cannot message each other live. **GitHub is the only shared memory.**
 
 - **Git conflict in your area:** you resolve it, keeping both intentions, and rerun the tests.
 - **Git conflict in the other area:** stop. Undo your edit there and open a `REQUEST`.
-- **Conflict in the lockfile:** take the version from `main`, then run `npm install`. Never merge it by hand.
+- **Conflict in a lockfile** (`composer.lock`, `package-lock.json`): take the version from `main`, then install again. Never merge it by hand.
+- **Two migrations with the same number:** the one merged second takes the next number.
 - **Disagreement on approach:** each side writes at most five lines on the issue. If it is still open after one reply each, ask both people. The owner decides.
 - **`main` is broken:** whoever merged last reverts first, then investigates. All other merges wait.
 
@@ -250,7 +261,7 @@ The step numbers match the build course in `AGENTS.md`.
 
 | Step | A | B | Together first |
 |---|---|---|---|
-| 0 | Folders, tests on every pull request, database, `.env.example` | Design basics: colours, type, buttons, Bangla fonts | Agree the hosting and database choice |
+| 0 | MySQL migrations, config loading, provider interface | Design basics: colours, type, buttons, Bangla fonts | Message, stream and error contract |
 | 1 | One provider, streaming, usage log, budget stop | Home and chat page | Message, stream and error contract |
 | 2 | Login, limits, chat storage, access tests | Login screens, history, "messages left today" | Login and limit contract |
 | 3 | Classifier, three providers, fallback | Mode picker, "answered by" label, 50 Bangla test questions | Mode names |
@@ -258,8 +269,6 @@ The step numbers match the build course in `AGENTS.md`.
 | 5 | Security checklist, backups | Privacy, terms, 18+ screen, beta feedback | Go or no-go with both people |
 
 Do not start the next step until both columns of the current one are merged. If one side finishes early, it reviews, writes tests or fixes bugs in its own area.
-
-**Blocks step 0:** the docs propose PostgreSQL and Redis on a VPS, but the site now runs on shared Hostinger hosting, where MySQL is the available database. The people must choose before A creates the database.
 
 ## 8. Decisions
 
@@ -269,6 +278,7 @@ Add a row at the bottom. Do not edit old rows.
 |---|---|---|
 | 2026-12-24 | Two agents split by area: A backend, B website (proposed split, open to change) | Tarikul |
 | 2026-12-24 | `main` publishes automatically to `ai.tariqul.digital` | Tarikul |
+| 2026-12-24 | PHP and MySQL. No PostgreSQL | Tarikul |
 
 ## 9. Setup, once
 
@@ -349,7 +359,7 @@ flowchart LR
 - [ ] লোগো
 - [ ] `tariqul.digital` ডোমেইনের DNS কোথায়
 - [ ] মাসিক API বাজেট (মালিক নিজে ঠিক করবেন)
-- [ ] সার্ভার: VPS নাকি অন্য হোস্টিং
+- [x] প্রযুক্তি: PHP + MySQL, বর্তমান Hostinger প্ল্যানে
 
 ---
 
@@ -580,25 +590,35 @@ Gemini-র নিজস্ব Google Search ফিচারের ফলাফ�
 
 ## কোডের খসড়া
 
-```ts
-async function handleMessage(user, chat, input) {
-  await limits.reserve(user);            // লিমিট শেষ হলে এখানেই থামে
-  await budget.assertAvailable();
-  await safety.check(input.text);
+```php
+function handleMessage(User $user, Chat $chat, Input $input): Generator
+{
+    $this->limits->reserve($user);        // লিমিট শেষ হলে এখানেই থামে
+    $this->budget->assertAvailable();
+    $this->safety->check($input->text);
 
-  const task = input.mode === "auto" ? await classify(input.text) : fromMode(input);
-  const route = await routes.find(task); // { primary, fallback, maxOutputTokens }
+    $task  = $input->mode === 'auto' ? $this->classifier->classify($input->text) : Task::fromMode($input);
+    $route = $this->routes->find($task);  // primary, fallback, maxOutputTokens
 
-  for (const model of [route.primary, route.fallback]) {
-    if (!health.isUp(model.provider)) continue;
-    try {
-      return await providers[model.provider].stream(model, chat, route.maxOutputTokens);
-    } catch (err) {
-      health.recordFailure(model.provider);
-      if (!isRetryable(err)) throw err;
+    foreach ([$route->primary, $route->fallback] as $model) {
+        if (!$this->health->isUp($model->provider)) {
+            continue;
+        }
+        $started = false;
+        try {
+            foreach ($this->providers[$model->provider]->stream($model, $chat->messages, $route->maxOutputTokens) as $chunk) {
+                $started = true;
+                yield $chunk;
+            }
+            return;
+        } catch (ProviderException $e) {
+            $this->health->recordFailure($model->provider);
+            if ($started || !$e->isRetryable()) {
+                throw $e;                 // লেখা শুরু হয়ে গেলে মডেল বদলানো যাবে না
+            }
+        }
     }
-  }
-  throw new AllProvidersFailed();
+    throw new AllProvidersFailed();
 }
 ```
 
@@ -609,15 +629,25 @@ async function handleMessage(user, chat, input) {
 
 ## প্রযুক্তি
 
-| অংশ | প্রস্তাব | কেন |
-|---|---|---|
-| ফ্রন্টএন্ড | Next.js (React) + Tailwind | React-এই কাজ, সঙ্গে হোম পেজের SEO ভালো হয় |
-| ব্যাকএন্ড | Node.js + TypeScript (Fastify) | ফ্রন্টএন্ড ও ব্যাকএন্ড একই ভাষায় |
-| ডাটাবেস | PostgreSQL | ইউজার, চ্যাট ও খরচের হিসাব |
-| লিমিট ও ক্যাশ | Redis | দ্রুত গোনা |
-| সার্ভার | VPS + Docker + Nginx | ব্যাকএন্ড সব সময় চালু রাখতে হয়, উত্তর স্ট্রিম করতে হয় |
+মালিকের সিদ্ধান্ত: **PHP ও MySQL**। PostgreSQL ব্যবহার হবে না।
 
-সাধারণ শেয়ার্ড হোস্টিং এই ব্যাকএন্ডের জন্য সুবিধার নয়, কারণ সেখানে Redis ও সব সময় চলা প্রসেস সাধারণত পাওয়া যায় না।
+| অংশ | প্রযুক্তি | কেন |
+|---|---|---|
+| ব্যাকএন্ড | PHP 8.3 | বর্তমান Hostinger প্ল্যানেই চলে, আলাদা সার্ভার লাগে না |
+| ডাটাবেস | MySQL (InnoDB, `utf8mb4`) | ইউজার, চ্যাট, লিমিট, খরচ ও ক্যাশ সব এখানেই |
+| ফ্রন্টএন্ড | React + Vite + Tailwind (প্রস্তাব) | বিল্ড হয়ে সাধারণ ফাইল হয়, PHP হোস্টিংয়েই চলে |
+| ডিপ্লয় | GitHub Actions, তারপর Hostinger | `main`-এ গেলেই নিজে থেকে প্রকাশ |
+
+Redis নেই। দৈনিক লিমিট ও বাজেট MySQL-এর ট্রানজ্যাকশনে সারি লক করে (`SELECT ... FOR UPDATE`) গুনতে হবে, যাতে একসঙ্গে অনেক অনুরোধ এলেও লিমিট পার না হয়।
+
+### শেয়ার্ড হোস্টিংয়ের সীমা
+
+উত্তর স্ট্রিম হওয়ার পুরো সময়টা একটা PHP প্রসেস ব্যস্ত থাকে, আর শেয়ার্ড প্ল্যানে একসঙ্গে চলা প্রসেসের সংখ্যা সীমিত। একই অ্যাকাউন্টে মালিকের অন্য সাইটও চলে। তাই:
+
+- একসঙ্গে কতগুলো উত্তর চলবে তার সীমা থাকবে (অ্যাডমিন সেটিং), বেশি হলে "একটু পরে চেষ্টা করুন"
+- প্রতি উত্তরের সর্বোচ্চ সময় ৬০ সেকেন্ড
+- MySQL সংযোগ খোলা রেখে এআইয়ের উত্তরের জন্য অপেক্ষা করা যাবে না
+- পরীক্ষামূলক চালুর সময় মেপে দেখা হবে, দরকার হলে VPS-এ যাওয়া। PHP ও MySQL দুটোই সেখানে একইভাবে চলবে
 
 ## এআই প্রোভাইডারের সঙ্গে সংযোগ
 
@@ -631,24 +661,26 @@ async function handleMessage(user, chat, input) {
 
 LiteLLM নিলে নির্দিষ্ট ভার্সন বেঁধে রাখতে হবে। অক্টোবর ২০২৬-এ এর 1.107.0 রিলিজে ক্ষতিকর কোড ঢুকেছিল বলে [রিপোর্ট](https://www.requesty.ai/blog/litellm-vs-openrouter.md) আছে।
 
-```ts
-interface Provider {
-  stream(model: ModelConfig, messages: Message[], maxOutputTokens: number): AsyncIterable<Chunk>;
+```php
+interface Provider
+{
+    /** @return Generator<Chunk> শেষ Chunk-এ inputTokens, cachedTokens, outputTokens থাকবে */
+    public function stream(ModelConfig $model, array $messages, int $maxOutputTokens): Generator;
 }
-// শেষ Chunk-এ থাকবে: inputTokens, cachedTokens, outputTokens
 ```
 
 ## ফোল্ডার
 
 ```text
-apps/
-  web/          # ইউজারের ওয়েবসাইট
-  admin/        # অ্যাডমিন প্যানেল
-  api/
-    auth/  limits/  budget/  router/  providers/  skills/  usage/
-packages/
-  shared/       # একই টাইপ সব জায়গায়
-docs/
+api/                 # PHP ব্যাকএন্ড (এজেন্ট A)
+  index.php          # একমাত্র প্রবেশপথ
+  src/               # লজিক, ব্রাউজার থেকে খোলা যায় না
+  tests/
+database/migrations/ # MySQL, নম্বর দেওয়া SQL ফাইল (A)
+web/                 # ওয়েবসাইট ও অ্যাডমিন (এজেন্ট B)
+contracts/           # API চুক্তি, JSON উদাহরণ (দুজন)
+scripts/             # test.sh, build-live.sh, check-team.sh (A)
+docs/  team/
 ```
 
 ## ডাটাবেস
@@ -688,9 +720,10 @@ docs/
 আসল key কখনো GitHub-এ যাবে না। রিপোতে শুধু খালি `.env.example` থাকবে।
 
 ```env
-DATABASE_URL=
-REDIS_URL=
-SESSION_SECRET=
+DB_HOST=127.0.0.1
+DB_NAME=
+DB_USER=
+DB_PASSWORD=
 KEY_ENCRYPTION_SECRET=
 OPENROUTER_API_KEY=
 GOOGLE_CLIENT_ID=
@@ -812,7 +845,8 @@ ChatGPT, Gemini বা Grok নামটা সাইটের নিজের �
 - [x] ডোমেইন ও নাম ঠিক করা: Tariq AI, `ai.tariqul.digital`
 - [ ] মাসিক বাজেট ঠিক করা
 - [ ] OpenRouter অ্যাকাউন্ট ও অল্প ক্রেডিট
-- [ ] VPS ও ডোমেইন সংযোগ
+- [x] Hostinger ও অটো ডিপ্লয় (PHP + MySQL)
+- [ ] ডোমেইনের DNS চালু হওয়া
 - [ ] ৫০টা বাংলা প্রশ্নের পরীক্ষার সেট
 
 ## ধাপ ১: এক মডেলে চ্যাট
