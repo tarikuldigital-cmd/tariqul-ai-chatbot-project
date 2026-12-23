@@ -7,6 +7,7 @@ Start with AGENTS.md. It is in English, separates owner decisions from proposals
 ## Start here
 
 - [AGENTS.md](AGENTS.md): Intent, hard rules, unknowns, and the step-by-step build course
+- [ARCHITECTURE.md](ARCHITECTURE.md): Live full-stack Node.js + React + Firebase Auth architecture, API routes, secrets, and handoff guide
 - [TEAMWORK.md](TEAMWORK.md): How the two agents split work, claim tasks and hand over
 - [llms-full.txt](llms-full.txt): Everything in one file, for agents that can load only one
 - [README](README.md): Short overview in Bangla
