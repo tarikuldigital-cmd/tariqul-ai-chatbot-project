@@ -1,4 +1,4 @@
-# ৩. রাউটারের অ্যালগোরিদম
+﻿# ৩. রাউটারের অ্যালগোরিদম
 
 রাউটারের নিয়ম একটাই: **যে সবচেয়ে সস্তা মডেল কাজটা ভালোভাবে পারে, প্রশ্ন তার কাছে যাবে।**
 
@@ -114,3 +114,4 @@ function handleMessage(User $user, Chat $chat, Input $input): Generator
     throw new AllProvidersFailed();
 }
 ```
+
