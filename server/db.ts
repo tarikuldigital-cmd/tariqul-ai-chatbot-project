@@ -29,7 +29,8 @@ function getPool(): Pool {
   const { DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD } = process.env;
   if (!DB_NAME || !DB_USER) throw new Error('Database is not configured (DB_NAME, DB_USER)');
   pool ??= mysql.createPool({
-    host: DB_HOST || '127.0.0.1',
+    // Hostinger reports "localhost", which Node.js may resolve to IPv6, where the database user has no access.
+    host: !DB_HOST || DB_HOST === 'localhost' ? '127.0.0.1' : DB_HOST,
     port: Number(DB_PORT) || 3306,
     database: DB_NAME,
     user: DB_USER,
@@ -55,6 +56,7 @@ export async function ready(): Promise<Pool> {
     }
   })().catch((err) => {
     setup = null;
+    console.error('Database setup failed:', err?.code || 'unknown');
     throw err;
   });
   await setup;
