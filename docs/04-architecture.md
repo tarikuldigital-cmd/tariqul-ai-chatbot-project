@@ -1,5 +1,7 @@
 # ৪. আর্কিটেকচার, ডাটাবেস ও API
 
+> **এটা পুরোনো PHP পরিকল্পনা।** চালু সাইট Node.js, React ও MySQL দিয়ে চলে। এখনকার বিবরণ [ARCHITECTURE.md](../ARCHITECTURE.md) ও [সেটিং](15-agent-credentials-and-patches.md) পাতায়।
+
 ## প্রযুক্তি
 
 মালিকের সিদ্ধান্ত: **PHP ও MySQL**। PostgreSQL ব্যবহার হবে না।

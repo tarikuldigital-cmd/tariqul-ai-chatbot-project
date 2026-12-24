@@ -17,3 +17,38 @@ jobs:
         run: ./scripts/check-team.sh "$BRANCH" "$BASE"
       - name: Tests
         run: ./scripts/test.sh
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_DATABASE: tariq_test
+          MARIADB_USER: tariq
+          MARIADB_PASSWORD: ci-only
+          MARIADB_RANDOM_ROOT_PASSWORD: '1'
+        ports: ['3306:3306']
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_NAME: tariq_test
+      DB_USER: tariq
+      DB_PASSWORD: ci-only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx tsc --noEmit --module NodeNext --moduleResolution NodeNext --target ES2022 --skipLibCheck --allowImportingTsExtensions server.ts server/ai.ts server/auth.ts server/store.ts
+      - run: npm test
+      - run: npm run build
+      - name: Run the built app
+        run: |
+          NODE_ENV=production PORT=4100 npm start &
+          for _ in $(seq 30); do curl -sf localhost:4100/api/health >/dev/null && break; sleep 1; done
+          ./scripts/smoke.sh http://localhost:4100

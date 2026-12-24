@@ -84,3 +84,15 @@ test('an API key saved in the admin panel is encrypted and never returned', asyn
   await store.updateAdminSettings({ newApiKey: '__CLEAR__' });
   assert.equal((await store.getAdminOverviewStats()).dailyBreakdown.length, 7);
 });
+
+test('the gateway address must be https and public', async () => {
+  for (const bad of [
+    'http://example.com', 'https://localhost', 'https://127.1.1.1', 'https://2130706433', 'https://10.0.0.1', 'https://169.254.169.254',
+    'https://100.64.0.1', 'https://[::1]', 'https://[fd00::1]', 'https://[::ffff:10.0.0.1]', 'https://user:pass@example.com', 'https://db.internal',
+  ]) assert.equal(store.isSafeExternalUrl(bad), false, bad);
+  assert.equal(store.isSafeExternalUrl('https://ai.bunonfabrics.com/v1'), true);
+  assert.equal(store.isSafeExternalUrl('https://[2606:4700::1111]/v1'), true);
+  assert.equal(await store.resolvesToPublicAddress('https://127.0.0.1'), false);
+  assert.equal(await store.resolvesToPublicAddress('https://1.1.1.1/v1'), true);
+  assert.equal(await store.resolvesToPublicAddress('https://[2606:4700::1111]/v1'), true);
+});

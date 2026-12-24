@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import { lookup } from 'node:dns/promises';
+import { BlockList, isIP } from 'node:net';
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { ready, tx } from './db.ts';
 import type {
@@ -105,27 +107,43 @@ export function isOwnerEmail(email: string | null | undefined): boolean {
   return Boolean(owner && email && email.trim().toLowerCase() === owner);
 }
 
+// Two lists: Node.js also matches IPv4 addresses against IPv6 rules (as ::ffff:a.b.c.d), so one list would block everything.
+const PRIVATE_IPV4 = new BlockList();
+const PRIVATE_IPV6 = new BlockList();
+for (const [net, bits] of [
+  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12],
+  ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 3],
+] as const) PRIVATE_IPV4.addSubnet(net, bits, 'ipv4');
+// Only 2000::/3 is public IPv6; 2002::/16 can wrap a private IPv4 address.
+for (const [net, bits] of [['::', 3], ['4000::', 2], ['8000::', 1], ['2002::', 16]] as const) {
+  PRIVATE_IPV6.addSubnet(net, bits, 'ipv6');
+}
+
+function isPublicAddress(address: string): boolean {
+  const family = isIP(address);
+  if (family === 4) return !PRIVATE_IPV4.check(address, 'ipv4');
+  return family === 6 && !PRIVATE_IPV6.check(address, 'ipv6');
+}
+
+// The gateway receives the API key, so it must be https and must not be a private address.
 export function isSafeExternalUrl(raw: string): boolean {
   try {
     const parsed = new URL(raw);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
-    const host = parsed.hostname.toLowerCase();
-    if (
-      host === 'localhost' ||
-      host === '127.0.0.1' ||
-      host === '0.0.0.0' ||
-      host === '::1' ||
-      host === '[::1]' ||
-      host.endsWith('.local') ||
-      host.endsWith('.internal') ||
-      host === '169.254.169.254' ||
-      /^10\./.test(host) ||
-      /^192\.168\./.test(host) ||
-      /^172\.(1[6-9]|2\d|3[01])\./.test(host)
-    ) {
-      return false;
-    }
-    return true;
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+    if (isIP(host)) return isPublicAddress(host);
+    return host.includes('.') && !/\.(local|internal|localhost)$/.test(host);
+  } catch {
+    return false;
+  }
+}
+
+// Also looks the name up, because a public name can point to a private address. Call before each gateway request.
+export async function resolvesToPublicAddress(raw: string): Promise<boolean> {
+  if (!isSafeExternalUrl(raw)) return false;
+  try {
+    const found = await lookup(new URL(raw).hostname.replace(/^\[|\]$/g, ''), { all: true });
+    return found.length > 0 && found.every((f) => isPublicAddress(f.address));
   } catch {
     return false;
   }
@@ -377,7 +395,7 @@ function applySettingsPatch(s: StoredSettings, patch: Record<string, unknown>): 
   if (typeof patch.gatewayBaseUrl === 'string') {
     const trimmed = patch.gatewayBaseUrl.trim().replace(/\/+$/, '');
     if (trimmed && !isSafeExternalUrl(trimmed)) {
-      return { error: 'Invalid gateway base URL. Use a public http(s) URL.' };
+      return { error: 'Invalid gateway base URL. Use a public https URL.' };
     }
     if (trimmed) s.gatewayBaseUrl = trimmed.slice(0, 300);
   }
