@@ -1,8 +1,8 @@
 import express from 'express';
 import crypto from 'node:crypto';
 import path from 'node:path';
+import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI } from '@google/genai';
 import {
   attachOptionalAuth,
@@ -37,10 +37,12 @@ import {
   updateSkill,
   updateUserAdminFields,
 } from './server/store.ts';
+import { ready } from './server/db.ts';
 import type { ChatMessage, RouteMode } from './src/types.ts';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+// server.ts runs from the root in development and from dist-server/ in production.
+const here = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = fs.existsSync(path.join(here, 'package.json')) ? here : path.dirname(here);
 
 function sanitizeMode(input: unknown): RouteMode {
   if (input === 'fast' || input === 'deep' || input === 'auto') return input;
@@ -53,7 +55,7 @@ function estimateTokens(text: string): number {
 
 async function startServer() {
   const app = express();
-  app.set('trust proxy', true);
+  app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS) || 1);
   app.use(express.json({ limit: '1mb' }));
 
   app.use((_req, res, next) => {
@@ -62,17 +64,20 @@ async function startServer() {
     next();
   });
 
-  // Health & stream check endpoints
-  app.get('/api/health', (_req, res) => {
+  // Health & stream check endpoints. The address fields only show visitors their own connection.
+  app.get('/api/health', async (req, res) => {
+    const database = await ready().then(() => 'ok', () => 'unavailable');
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       status: 'ok',
       app: 'tariq-ai',
-      version: '2.0.0',
-      timestamp: new Date().toISOString(),
+      database,
+      yourIp: req.ip,
+      proxyChain: String(req.headers['x-forwarded-for'] || '').split(',').filter(Boolean).length,
     });
   });
 
-  app.get('/api/stream-test', (req, res) => {
+  app.get('/api/stream-test', async (req, res) => {
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('X-Accel-Buffering', 'no');
@@ -90,12 +95,12 @@ async function startServer() {
   });
 
   // Public bootstrap (config, enabled skills, quota, current user if signed in)
-  app.get('/api/bootstrap', attachOptionalAuth, (req: AuthedRequest, res) => {
-    const config = getPublicConfig();
+  app.get('/api/bootstrap', attachOptionalAuth, async (req: AuthedRequest, res) => {
+    const config = await getPublicConfig();
     const user = req.user || null;
     const quota = user
-      ? getQuotaStatusForUser(user)
-      : getQuotaStatusForGuest(req.guestId || 'anon');
+      ? await getQuotaStatusForUser(user)
+      : await getQuotaStatusForGuest(req.guestId || 'anon');
 
     res.setHeader('Cache-Control', 'no-store');
     res.json({
@@ -107,34 +112,34 @@ async function startServer() {
   });
 
   // Authenticated user profile
-  app.get('/api/me', requireAuth, (req: AuthedRequest, res) => {
+  app.get('/api/me', requireAuth, async (req: AuthedRequest, res) => {
     const user = req.user!;
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       user,
-      quota: getQuotaStatusForUser(user),
+      quota: await getQuotaStatusForUser(user),
       isAdmin: user.role === 'admin',
     });
   });
 
   // User chat history endpoints (strict ownership isolation)
-  app.get('/api/chats', requireAuth, (req: AuthedRequest, res) => {
+  app.get('/api/chats', requireAuth, async (req: AuthedRequest, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ chats: listUserChats(req.user!.uid) });
+    res.json({ chats: await listUserChats(req.user!.uid) });
   });
 
-  app.get('/api/chats/export/all', requireAuth, (req: AuthedRequest, res) => {
+  app.get('/api/chats/export/all', requireAuth, async (req: AuthedRequest, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       exportedAt: new Date().toISOString(),
       userId: req.user!.uid,
-      chats: exportUserChats(req.user!.uid),
+      chats: await exportUserChats(req.user!.uid),
     });
   });
 
-  app.get('/api/chats/:id', requireAuth, (req: AuthedRequest, res) => {
+  app.get('/api/chats/:id', requireAuth, async (req: AuthedRequest, res) => {
     const chatId = String(req.params.id || '');
-    const chat = getUserChat(req.user!.uid, chatId);
+    const chat = await getUserChat(req.user!.uid, chatId);
     if (!chat) {
       res.status(404).json({ error: { code: 'not_found', message: 'চ্যাটটি পাওয়া যায়নি।' } });
       return;
@@ -143,20 +148,20 @@ async function startServer() {
     res.json({ chat });
   });
 
-  app.post('/api/chats', requireAuth, (req: AuthedRequest, res) => {
+  app.post('/api/chats', requireAuth, async (req: AuthedRequest, res) => {
     const title = typeof req.body?.title === 'string' ? req.body.title : undefined;
-    const chat = createUserChat(req.user!.uid, title);
+    const chat = await createUserChat(req.user!.uid, title);
     res.status(201).json({ chat });
   });
 
-  app.patch('/api/chats/:id', requireAuth, (req: AuthedRequest, res) => {
+  app.patch('/api/chats/:id', requireAuth, async (req: AuthedRequest, res) => {
     const chatId = String(req.params.id || '');
     const title = typeof req.body?.title === 'string' ? req.body.title : '';
     if (!title.trim()) {
       res.status(400).json({ error: { code: 'invalid_title', message: 'সঠিক শিরোনাম দিন।' } });
       return;
     }
-    const chat = renameUserChat(req.user!.uid, chatId, title);
+    const chat = await renameUserChat(req.user!.uid, chatId, title);
     if (!chat) {
       res.status(404).json({ error: { code: 'not_found', message: 'চ্যাটটি পাওয়া যায়নি।' } });
       return;
@@ -164,9 +169,9 @@ async function startServer() {
     res.json({ chat });
   });
 
-  app.delete('/api/chats/:id', requireAuth, (req: AuthedRequest, res) => {
+  app.delete('/api/chats/:id', requireAuth, async (req: AuthedRequest, res) => {
     const chatId = String(req.params.id || '');
-    const ok = deleteUserChat(req.user!.uid, chatId);
+    const ok = await deleteUserChat(req.user!.uid, chatId);
     if (!ok) {
       res.status(404).json({ error: { code: 'not_found', message: 'চ্যাটটি পাওয়া যায়নি।' } });
       return;
@@ -174,12 +179,12 @@ async function startServer() {
     res.json({ deleted: true });
   });
 
-  app.post('/api/chats/:id/messages/:msgId/feedback', requireAuth, (req: AuthedRequest, res) => {
+  app.post('/api/chats/:id/messages/:msgId/feedback', requireAuth, async (req: AuthedRequest, res) => {
     const chatId = String(req.params.id || '');
     const msgId = String(req.params.msgId || '');
     const raw = req.body?.feedback;
     const feedback = raw === 'up' || raw === 'down' ? raw : null;
-    const ok = setMessageFeedback(req.user!.uid, chatId, msgId, feedback);
+    const ok = await setMessageFeedback(req.user!.uid, chatId, msgId, feedback);
     if (!ok) {
       res.status(404).json({ error: { code: 'not_found', message: 'মেসেজটি পাওয়া যায়নি।' } });
       return;
@@ -193,7 +198,7 @@ async function startServer() {
     const rawMessage = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
     const mode = sanitizeMode(req.body?.mode);
     const chatId = typeof req.body?.chatId === 'string' ? req.body.chatId : undefined;
-    const rawHistory = Array.isArray(req.body?.history) ? req.body.history : [];
+    const rawHistory: unknown[] = Array.isArray(req.body?.history) ? req.body.history : [];
 
     if (!rawMessage) {
       res.status(400).json({ error: { code: 'empty_message', message: 'অনুগ্রহ করে একটি প্রশ্ন লিখুন।' } });
@@ -204,7 +209,7 @@ async function startServer() {
       return;
     }
 
-    const reservation = reserveQuota({ user: req.user, guestId: req.guestId });
+    const reservation = await reserveQuota({ user: req.user, guestId: req.guestId, networkId: req.networkId });
     if (!reservation.allowed) {
       if (reservation.code === 'login_required') {
         res.status(401).json({
@@ -251,12 +256,12 @@ async function startServer() {
         const item = h as Record<string, unknown>;
         return (item.role === 'user' || item.role === 'assistant') && typeof item.text === 'string';
       })
-      .map((h: { role: string; text: string }) => ({
+      .map((h) => ({
         role: h.role === 'user' ? 'user' : 'assistant',
         text: h.text.slice(0, 3000),
       }));
 
-    const gw = getResolvedGatewayConfig();
+    const gw = await getResolvedGatewayConfig();
     const targetModel =
       mode === 'fast' ? gw.fastModel : mode === 'deep' ? gw.deepModel : gw.defaultModel;
     const modeLabel =
@@ -280,8 +285,11 @@ async function startServer() {
     sendEvent({ type: 'meta', model: modeLabel, mode, quota: reservation.quota });
 
     const abortController = new AbortController();
-    req.on('close', () => {
-      if (!res.writableEnded) abortController.abort();
+    let clientLeft = false;
+    res.on('close', () => {
+      if (res.writableEnded) return;
+      clientLeft = true;
+      abortController.abort();
     });
 
     let fullReply = '';
@@ -290,7 +298,7 @@ async function startServer() {
 
     // 1. Try configured OpenAI-compatible AI Gateway
     if (gw.apiKey && isSafeExternalUrl(gw.baseUrl)) {
-      const timeoutId = setTimeout(() => abortController.abort(), 35_000);
+      const timeoutId = setTimeout(() => abortController.abort(), 90_000);
       try {
         const messages = [
           { role: 'system', content: gw.systemPrompt },
@@ -312,8 +320,6 @@ async function startServer() {
           }),
           signal: abortController.signal,
         });
-
-        clearTimeout(timeoutId);
 
         if (!upstream.ok) {
           throw new Error(`Gateway HTTP ${upstream.status}`);
@@ -358,6 +364,7 @@ async function startServer() {
           }
         }
 
+        clearTimeout(timeoutId);
         if (fullReply.trim().length > 0) {
           providerSucceeded = true;
         }
@@ -407,7 +414,9 @@ async function startServer() {
 
     // 3. Handle failure cleanly: refund quota & return plain Bangla error
     if (!providerSucceeded && fullReply.length === 0) {
-      const refunded = refundQuota({ user: req.user, guestId: req.guestId });
+      // No refund when the visitor closed the page: the provider may already have charged for the call.
+      if (clientLeft) return;
+      const refunded = await refundQuota({ user: req.user, guestId: req.guestId, networkId: req.networkId });
       const msg =
         gw.source === 'none' && !process.env.GEMINI_API_KEY?.trim()
           ? 'এআই সার্ভার কী এখনো সেট করা হয়নি। অ্যাডমিন প্যানেল থেকে Base URL ও API Key সেট করুন অথবা সার্ভারে UNIFIED_API_KEY যোগ করুন।'
@@ -420,7 +429,7 @@ async function startServer() {
     const latencyMs = Date.now() - startedAt;
     const estTokens = estimateTokens(rawMessage) + estimateTokens(fullReply);
 
-    recordUsageLog({
+    await recordUsageLog({
       actorType: req.user ? 'user' : 'guest',
       actorId: req.user ? req.user.uid : req.guestId || 'anon',
       mode,
@@ -450,7 +459,7 @@ async function startServer() {
         feedback: null,
         createdAt: now,
       };
-      const saved = appendMessagesToChat(req.user.uid, chatId, userMsg, assistantMsg);
+      const saved = await appendMessagesToChat(req.user.uid, chatId, userMsg, assistantMsg);
       savedChatId = saved.id;
     }
 
@@ -465,18 +474,18 @@ async function startServer() {
   });
 
   // Owner / Admin Routes (strict Firebase ID token + server-side role === 'admin')
-  app.get('/api/admin/overview', requireAuth, requireAdmin, (_req, res) => {
+  app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ stats: getAdminOverviewStats() });
+    res.json({ stats: await getAdminOverviewStats() });
   });
 
-  app.get('/api/admin/settings', requireAuth, requireAdmin, (_req, res) => {
+  app.get('/api/admin/settings', requireAuth, requireAdmin, async (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ settings: getAdminSettings() });
+    res.json({ settings: await getAdminSettings() });
   });
 
-  app.patch('/api/admin/settings', requireAuth, requireAdmin, (req, res) => {
-    const result = updateAdminSettings((req.body || {}) as Record<string, unknown>);
+  app.patch('/api/admin/settings', requireAuth, requireAdmin, async (req, res) => {
+    const result = await updateAdminSettings((req.body || {}) as Record<string, unknown>);
     if (result.error) {
       res.status(400).json({ error: { code: 'invalid_settings', message: result.error } });
       return;
@@ -485,7 +494,7 @@ async function startServer() {
   });
 
   app.post('/api/admin/test-gateway', requireAuth, requireAdmin, async (_req, res) => {
-    const gw = getResolvedGatewayConfig();
+    const gw = await getResolvedGatewayConfig();
     if (!gw.apiKey) {
       res.status(400).json({ ok: false, message: 'No API key configured on the server.' });
       return;
@@ -535,14 +544,14 @@ async function startServer() {
     }
   });
 
-  app.get('/api/admin/users', requireAuth, requireAdmin, (_req, res) => {
+  app.get('/api/admin/users', requireAuth, requireAdmin, async (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ users: listAllUsers() });
+    res.json({ users: await listAllUsers() });
   });
 
-  app.patch('/api/admin/users/:uid', requireAuth, requireAdmin, (req: AuthedRequest, res) => {
+  app.patch('/api/admin/users/:uid', requireAuth, requireAdmin, async (req: AuthedRequest, res) => {
     const targetUid = String(req.params.uid || '');
-    const result = updateUserAdminFields(targetUid, req.user!.uid, req.body || {});
+    const result = await updateUserAdminFields(targetUid, req.user!.uid, req.body || {});
     if (result.error) {
       res.status(400).json({ error: { code: 'update_failed', message: result.error } });
       return;
@@ -550,13 +559,13 @@ async function startServer() {
     res.json({ user: result.user });
   });
 
-  app.get('/api/admin/skills', requireAuth, requireAdmin, (_req, res) => {
+  app.get('/api/admin/skills', requireAuth, requireAdmin, async (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ skills: listAllSkills() });
+    res.json({ skills: await listAllSkills() });
   });
 
-  app.post('/api/admin/skills', requireAuth, requireAdmin, (req, res) => {
-    const result = createSkill(req.body || {});
+  app.post('/api/admin/skills', requireAuth, requireAdmin, async (req, res) => {
+    const result = await createSkill(req.body || {});
     if (result.error) {
       res.status(400).json({ error: { code: 'invalid_skill', message: result.error } });
       return;
@@ -564,9 +573,9 @@ async function startServer() {
     res.status(201).json({ skill: result.skill });
   });
 
-  app.patch('/api/admin/skills/:id', requireAuth, requireAdmin, (req, res) => {
+  app.patch('/api/admin/skills/:id', requireAuth, requireAdmin, async (req, res) => {
     const id = String(req.params.id || '');
-    const result = updateSkill(id, req.body || {});
+    const result = await updateSkill(id, req.body || {});
     if (result.error) {
       res.status(404).json({ error: { code: 'not_found', message: result.error } });
       return;
@@ -574,9 +583,9 @@ async function startServer() {
     res.json({ skill: result.skill });
   });
 
-  app.delete('/api/admin/skills/:id', requireAuth, requireAdmin, (req, res) => {
+  app.delete('/api/admin/skills/:id', requireAuth, requireAdmin, async (req, res) => {
     const id = String(req.params.id || '');
-    const ok = deleteSkill(id);
+    const ok = await deleteSkill(id);
     if (!ok) {
       res.status(404).json({ error: { code: 'not_found', message: 'Skill not found.' } });
       return;
@@ -584,18 +593,33 @@ async function startServer() {
     res.json({ deleted: true });
   });
 
+  // Unknown API paths answer JSON, not the page.
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: { code: 'not_found', message: 'Not found.' } });
+  });
+
   // Vite middleware integration for development
-  if (process.env.NODE_ENV !== 'production') {
+  if (process.env.NODE_ENV === 'development') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false },
     });
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(path.join(__dirname, 'dist')));
+    app.use(express.static(path.join(ROOT, 'dist')));
     app.use((_req, res) => {
-      res.sendFile(path.join(__dirname, 'dist', 'index.html'));
+      res.sendFile(path.join(ROOT, 'dist', 'index.html'));
     });
   }
+
+  app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error('Request failed:', err.message);
+    if (res.headersSent) {
+      res.end();
+      return;
+    }
+    res.status(503).json({ error: { code: 'server_error', message: 'সার্ভারে সমস্যা হয়েছে। একটু পরে আবার চেষ্টা করুন।' } });
+  });
 
   const PORT = Number(process.env.PORT) || 3000;
   app.listen(PORT, '0.0.0.0', () => {

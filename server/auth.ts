@@ -1,32 +1,8 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 import { upsertVerifiedUser, getUserByUid } from './store.ts';
 import type { UserProfile } from '../src/types.ts';
-
-interface FirebaseConfigFile {
-  apiKey?: string;
-  projectId?: string;
-}
-
-let cachedApiKey: string | null = null;
-
-function getFirebaseWebApiKey(): string {
-  if (cachedApiKey !== null) return cachedApiKey;
-  try {
-    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    if (fs.existsSync(cfgPath)) {
-      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as FirebaseConfigFile;
-      cachedApiKey = parsed.apiKey || '';
-      return cachedApiKey;
-    }
-  } catch {
-    // ignore
-  }
-  cachedApiKey = '';
-  return cachedApiKey;
-}
+import firebaseConfig from '../firebase-applet-config.json' with { type: 'json' };
 
 export interface VerifiedIdentity {
   uid: string;
@@ -52,7 +28,7 @@ export async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedId
     return cached.identity;
   }
 
-  const apiKey = getFirebaseWebApiKey();
+  const apiKey = firebaseConfig.apiKey;
   if (!apiKey) return null;
 
   try {
@@ -104,27 +80,30 @@ export function extractBearerToken(req: Request): string | null {
   return token || null;
 }
 
-export function resolveGuestId(req: Request): string {
-  const headerId = typeof req.headers['x-guest-id'] === 'string' ? req.headers['x-guest-id'].trim() : '';
-  const safeHeader = /^[a-zA-Z0-9_-]{8,64}$/.test(headerId) ? headerId : '';
-  const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress || 'unknown';
+const shortHash = (text: string) => crypto.createHash('sha256').update(text).digest('hex').slice(0, 24);
+
+// guestId follows the browser (easy to change), networkId follows the address the proxy reports (see TRUST_PROXY_HOPS).
+export function resolveGuest(req: Request): { guestId: string; networkId: string } {
+  const header = String(req.headers['x-guest-id'] || '').trim();
+  const device = /^[a-zA-Z0-9_-]{8,64}$/.test(header) ? header : '';
+  const ip = req.ip || 'unknown';
   const ua = (req.headers['user-agent'] || '').slice(0, 120);
-  const digest = crypto.createHash('sha256').update(`${ip}|${ua}|${safeHeader}`).digest('hex').slice(0, 24);
-  return `g_${digest}`;
+  return { guestId: `g_${shortHash(`${ip}|${ua}|${device}`)}`, networkId: `n_${shortHash(ip)}` };
 }
 
 export interface AuthedRequest extends Request {
   user?: UserProfile;
   guestId?: string;
+  networkId?: string;
 }
 
 export async function attachOptionalAuth(req: AuthedRequest, _res: Response, next: NextFunction): Promise<void> {
-  req.guestId = resolveGuestId(req);
+  Object.assign(req, resolveGuest(req));
   const token = extractBearerToken(req);
   if (token) {
     const identity = await verifyFirebaseIdToken(token);
     if (identity) {
-      req.user = upsertVerifiedUser(identity);
+      req.user = await upsertVerifiedUser(identity);
     }
   }
   next();
@@ -141,16 +120,16 @@ export async function requireAuth(req: AuthedRequest, res: Response, next: NextF
     res.status(401).json({ error: { code: 'invalid_token', message: 'সেশন মেয়াদ শেষ হয়েছে। আবার লগইন করুন।' } });
     return;
   }
-  req.user = upsertVerifiedUser(identity);
+  req.user = await upsertVerifiedUser(identity);
   next();
 }
 
-export function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction): void {
+export async function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction): Promise<void> {
   if (!req.user) {
     res.status(401).json({ error: { code: 'unauthorized', message: 'Login required.' } });
     return;
   }
-  const fresh = getUserByUid(req.user.uid);
+  const fresh = await getUserByUid(req.user.uid);
   if (!fresh || fresh.role !== 'admin') {
     res.status(403).json({ error: { code: 'forbidden', message: 'Admin access required.' } });
     return;
