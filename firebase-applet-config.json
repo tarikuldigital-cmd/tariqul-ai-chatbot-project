@@ -1,11 +1,9 @@
 {
-  "projectId": "nupur-ai-engine-480322",
-  "appId": "1:1046784973762:web:179b2f815cc10bab1ed45b",
-  "apiKey": "AIzaSyCBoR-xYiuPSIw8PQu_kN52D7rLL5PCG5A",
-  "authDomain": "nupur-ai-engine-480322.firebaseapp.com",
-  "storageBucket": "nupur-ai-engine-480322.firebasestorage.app",
-  "messagingSenderId": "1046784973762",
-  "measurementId": "",
-  "oAuthClientId": "1046784973762-0t54kvt4712oda7tds4gpcgb1uou9op4.apps.googleusercontent.com",
-  "recaptchaSiteKey": ""
+  "projectId": "ai-tariq",
+  "appId": "1:629039049147:web:50b89a222578de8916bc9e",
+  "apiKey": "AIzaSyAwnmxi0LyMeJpNz_ANmxsKYTpIu2_KHKc",
+  "authDomain": "ai-tariq.firebaseapp.com",
+  "storageBucket": "ai-tariq.firebasestorage.app",
+  "messagingSenderId": "629039049147",
+  "measurementId": "G-PZ0E5LN9FB"
 }

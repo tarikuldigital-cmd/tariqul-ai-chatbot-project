@@ -17,7 +17,7 @@ This document describes the live Node.js + Express + React + Vite implementation
 | Server Storage | Atomic JSON store in `.data/tariq-ai-db.json` (git-ignored) with AES-256-GCM encrypted gateway key | `server/store.ts` |
 | AI Gateway | OpenAI-compatible SSE streaming endpoint (`/chat/completions`), optional server-side Gemini fallback | `server.ts` |
 
-> **Firestore Provisioning Note:** Firebase Authentication is wired via `firebase-applet-config.json` (currently bound to project `nupur-ai-engine-480322`). Firestore provisioning could not bind automatically during setup due to an existing project mismatch (`gen-lang-client-0135644653` vs `nupur-ai-engine-480322`). To migrate `server/store.ts` to Firestore or MySQL later, keep the exact repository function signatures exported by `server/store.ts`.
+> **Firebase note:** Firebase is used only for Google sign-in, through the owner's project `ai-tariq` (`firebase-applet-config.json`, public web values). All data is in MySQL. New site addresses must be added to Authentication > Settings > Authorized domains.
 
 ---
 
