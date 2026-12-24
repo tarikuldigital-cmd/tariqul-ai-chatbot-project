@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { GoogleGenAI } from '@google/genai';
+import { streamAnswer } from './server/ai.ts';
 import {
   attachOptionalAuth,
   requireAdmin,
@@ -24,7 +24,6 @@ import {
   getQuotaStatusForUser,
   getResolvedGatewayConfig,
   getUserChat,
-  isSafeExternalUrl,
   listAllSkills,
   listAllUsers,
   listUserChats,
@@ -32,6 +31,7 @@ import {
   refundQuota,
   renameUserChat,
   reserveQuota,
+  resolvesToPublicAddress,
   setMessageFeedback,
   updateAdminSettings,
   updateSkill,
@@ -61,6 +61,8 @@ async function startServer() {
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000');
     next();
   });
 
@@ -292,128 +294,20 @@ async function startServer() {
       abortController.abort();
     });
 
-    let fullReply = '';
-    let usedModel = modeLabel;
-    let providerSucceeded = false;
+    const { text: fullReply, model: usedModel } = await streamAnswer({
+      gateway: gw,
+      model: targetModel,
+      modelLabel: modeLabel,
+      mode,
+      history: safeHistory,
+      message: rawMessage,
+      signal: abortController.signal,
+      onModel: (model) => sendEvent({ type: 'meta', model, mode, quota: reservation.quota }),
+      onText: (text) => sendEvent({ type: 'chunk', text }),
+    });
 
-    // 1. Try configured OpenAI-compatible AI Gateway
-    if (gw.apiKey && isSafeExternalUrl(gw.baseUrl)) {
-      const timeoutId = setTimeout(() => abortController.abort(), 90_000);
-      try {
-        const messages = [
-          { role: 'system', content: gw.systemPrompt },
-          ...safeHistory.map((h) => ({ role: h.role, content: h.text })),
-          { role: 'user', content: rawMessage },
-        ];
-
-        const upstream = await fetch(`${gw.baseUrl}/chat/completions`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${gw.apiKey}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            model: targetModel,
-            messages,
-            max_tokens: gw.maxTokens,
-            stream: true,
-          }),
-          signal: abortController.signal,
-        });
-
-        if (!upstream.ok) {
-          throw new Error(`Gateway HTTP ${upstream.status}`);
-        }
-
-        const reader = upstream.body?.getReader();
-        if (!reader) throw new Error('Gateway body unavailable');
-
-        const decoder = new TextDecoder();
-        let buffer = '';
-
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\n');
-          buffer = lines.pop() || '';
-
-          for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed || trimmed.startsWith(':') || trimmed === 'data: [DONE]') continue;
-            if (!trimmed.startsWith('data: ')) continue;
-            try {
-              const json = JSON.parse(trimmed.slice(6)) as {
-                model?: string;
-                choices?: Array<{ delta?: { content?: string }; message?: { content?: string } }>;
-              };
-              if (json.model) {
-                usedModel = json.model;
-              }
-              const delta =
-                json.choices?.[0]?.delta?.content ??
-                json.choices?.[0]?.message?.content ??
-                '';
-              if (delta) {
-                fullReply += delta;
-                sendEvent({ type: 'chunk', text: delta });
-              }
-            } catch {
-              // ignore malformed stream line
-            }
-          }
-        }
-
-        clearTimeout(timeoutId);
-        if (fullReply.trim().length > 0) {
-          providerSucceeded = true;
-        }
-      } catch (err) {
-        clearTimeout(timeoutId);
-        console.warn('Gateway request failed:', err instanceof Error ? err.message : 'unknown');
-      }
-    }
-
-    // 2. Optional server-side Gemini fallback when configured in env and gateway hasn't emitted text
-    if (!providerSucceeded && fullReply.length === 0 && process.env.GEMINI_API_KEY?.trim()) {
-      try {
-        const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY.trim() });
-        const geminiModel = mode === 'deep' ? 'gemini-2.5-pro' : 'gemini-2.5-flash';
-        usedModel = geminiModel;
-        sendEvent({ type: 'meta', model: geminiModel, mode, quota: reservation.quota });
-
-        const stream = await ai.models.generateContentStream({
-          model: geminiModel,
-          contents: [
-            ...safeHistory.map((h) => ({
-              role: h.role === 'user' ? 'user' : 'model',
-              parts: [{ text: h.text }],
-            })),
-            { role: 'user', parts: [{ text: rawMessage }] },
-          ],
-          config: {
-            maxOutputTokens: gw.maxTokens,
-            systemInstruction: gw.systemPrompt,
-          },
-        });
-
-        for await (const chunk of stream) {
-          if (abortController.signal.aborted) break;
-          if (chunk.text) {
-            fullReply += chunk.text;
-            sendEvent({ type: 'chunk', text: chunk.text });
-          }
-        }
-        if (fullReply.trim().length > 0) {
-          providerSucceeded = true;
-        }
-      } catch (err) {
-        console.warn('Gemini fallback failed:', err instanceof Error ? err.message : 'unknown');
-      }
-    }
-
-    // 3. Handle failure cleanly: refund quota & return plain Bangla error
-    if (!providerSucceeded && fullReply.length === 0) {
+    // Handle failure cleanly: refund quota & return plain Bangla error
+    if (fullReply.trim().length === 0) {
       // No refund when the visitor closed the page: the provider may already have charged for the call.
       if (clientLeft) return;
       const refunded = await refundQuota({ user: req.user, guestId: req.guestId, networkId: req.networkId });
@@ -499,7 +393,7 @@ async function startServer() {
       res.status(400).json({ ok: false, message: 'No API key configured on the server.' });
       return;
     }
-    if (!isSafeExternalUrl(gw.baseUrl)) {
+    if (!(await resolvesToPublicAddress(gw.baseUrl))) {
       res.status(400).json({ ok: false, message: 'Gateway URL is invalid or blocked.' });
       return;
     }
@@ -509,6 +403,7 @@ async function startServer() {
       const timeout = setTimeout(() => controller.abort(), 12_000);
       const resp = await fetch(`${gw.baseUrl}/chat/completions`, {
         method: 'POST',
+        redirect: 'error', // never carry the key to another address
         headers: {
           Authorization: `Bearer ${gw.apiKey}`,
           'Content-Type': 'application/json',
@@ -606,16 +501,40 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(path.join(ROOT, 'dist')));
+    app.use(
+      express.static(path.join(ROOT, 'dist'), {
+        setHeaders: (res, file) => {
+          // Built files have a hash in their name. The page and the service worker must stay fresh.
+          const hashed = file.includes(`${path.sep}assets${path.sep}`);
+          res.setHeader('Cache-Control', hashed ? 'public, max-age=31536000, immutable' : 'no-cache');
+        },
+      })
+    );
+    // A missing file is a 404, not the page.
+    app.use('/assets', (_req, res) => {
+      res.status(404).end();
+    });
     app.use((_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(ROOT, 'dist', 'index.html'));
     });
   }
 
-  app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    console.error('Request failed:', err.message);
+  app.use((err: Error & { status?: number; code?: string }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    // Not err.message: for bad JSON it contains part of what the user wrote.
+    console.error('Request failed:', err.name, err.code || err.status || '');
     if (res.headersSent) {
       res.end();
+      return;
+    }
+    if (err.status && err.status >= 400 && err.status < 500) {
+      const tooBig = err.status === 413;
+      res.status(err.status).json({
+        error: {
+          code: tooBig ? 'too_large' : 'bad_request',
+          message: tooBig ? 'লেখাটা অনেক বড়। ছোট করে পাঠান।' : 'অনুরোধটা ঠিকমতো আসেনি। আবার চেষ্টা করুন।',
+        },
+      });
       return;
     }
     res.status(503).json({ error: { code: 'server_error', message: 'সার্ভারে সমস্যা হয়েছে। একটু পরে আবার চেষ্টা করুন।' } });

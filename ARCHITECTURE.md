@@ -11,11 +11,12 @@ This document describes the live Node.js + Express + React + Vite implementation
 
 | Layer | Technology | Entry / Location |
 |---|---|---|
-| Frontend | React 19, TypeScript, Vite 5, Tailwind CSS v4 (`@tailwindcss/postcss`) | `src/App.tsx`, `src/components/*`, `src/index.css` |
-| Backend | Node.js 22, Express 5 (`tsx server.ts` in dev, `node server.ts` in prod) | `server.ts`, `server/auth.ts`, `server/store.ts` |
+| Frontend | React 19, TypeScript, Vite 6, Tailwind CSS v4 (`@tailwindcss/postcss`) | `src/App.tsx`, `src/components/*`, `src/index.css` |
+| Backend | Node.js 22, Express 5 (`tsx server.ts` in dev, `node dist-server/server.js` in prod) | `server.ts`, `server/auth.ts`, `server/store.ts` |
 | Authentication | Firebase Authentication (Google Sign-In popup) | `src/firebase.ts`, `firebase-applet-config.json`, `server/auth.ts` |
-| Server Storage | Atomic JSON store in `.data/tariq-ai-db.json` (git-ignored) with AES-256-GCM encrypted gateway key | `server/store.ts` |
-| AI Gateway | OpenAI-compatible SSE streaming endpoint (`/chat/completions`), optional server-side Gemini fallback | `server.ts` |
+| Server Storage | MySQL or MariaDB (InnoDB). Tables are created on first use. The gateway key is stored with AES-256-GCM encryption | `server/db.ts`, `server/store.ts` |
+| AI Gateway | OpenAI-compatible SSE streaming endpoint (`/chat/completions`), optional server-side Gemini fallback, two attempts at most | `server/ai.ts` |
+| Installable app | `vite-plugin-pwa`: manifest and service worker. API answers are never cached | `vite.config.ts`, `public/` |
 
 > **Firebase note:** Firebase is used only for Google sign-in, through the owner's project `ai-tariq` (`firebase-applet-config.json`, public web values). All data is in MySQL. New site addresses must be added to Authentication > Settings > Authorized domains.
 
@@ -35,6 +36,8 @@ This document describes the live Node.js + Express + React + Vite implementation
 ├── server.ts                         # Express 5 server + API routes + Vite dev middleware
 ├── server/
 │   ├── auth.ts                       # Firebase ID token verification & RBAC middleware
+│   ├── ai.ts                         # AI providers: gateway, one retry, Gemini fallback
+│   ├── db.ts                         # MySQL pool, table definitions, transactions
 │   └── store.ts                      # Data persistence, quotas, encryption, chats, skills, stats
 └── src/
     ├── main.tsx                      # React root mount
@@ -62,6 +65,8 @@ Define secrets **only** in the server runtime environment (never in `VITE_*` var
 | Variable | Side | Purpose |
 |---|---|---|
 | `PORT` | Server | HTTP port (default `3000`) |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Server | MySQL connection |
+| `TRUST_PROXY_HOPS` | Server | Proxies in front of the app, used to find the guest's address (default `1`) |
 | `OWNER_EMAIL` | Server | Verified Google email automatically promoted to `admin` on sign-in |
 | `UNIFIED_BASE_URL` | Server | Default OpenAI-compatible AI gateway base URL (e.g. `https://ai.bunonfabrics.com/v1`) |
 | `UNIFIED_API_KEY` | Server | Secret bearer token for the AI gateway (or set encrypted from Admin Panel) |
@@ -70,8 +75,8 @@ Define secrets **only** in the server runtime environment (never in `VITE_*` var
 
 **Security rules enforced in code:**
 - Raw API keys are **never** returned in any API response (`GET /api/admin/settings` returns only `apiKeyConfigured`, `apiKeySource`, and `apiKeyLast4`).
-- Gateway URLs entered in the Admin Panel are validated with `isSafeExternalUrl()` to block private, loopback, and cloud metadata addresses (SSRF protection).
-- Message bodies are never written to server logs.
+- Gateway URLs entered in the Admin Panel must be public `https` addresses. `isSafeExternalUrl()` checks them when saved, `resolvesToPublicAddress()` looks the name up before each call, and redirects are refused (SSRF protection).
+- Message bodies are never written to server logs, including when a request is malformed.
 - All protected `/api/chats/*` and `/api/admin/*` endpoints verify the Firebase ID token via Google Identity Toolkit (`accounts:lookup`) and enforce strict ownership or `role === 'admin'`.
 - When a provider call fails before returning text, the reserved daily quota is automatically refunded.
 
@@ -101,7 +106,7 @@ Define secrets **only** in the server runtime environment (never in `VITE_*` var
 ## 5. Backend API Routes Reference
 
 ### Public / Health
-- `GET /api/health` — Returns `{ status: "ok", app: "tariq-ai", version, timestamp }`.
+- `GET /api/health` — Returns `{ status, app, database, yourIp, proxyChain }`. `database` is `ok` or `unavailable`.
 - `GET /api/stream-test` — Sends 5 SSE events to confirm streaming is not buffered.
 - `GET /api/bootstrap` — Returns `{ config, quota, user, isAdmin }`. Contains public config, enabled skills, and current guest/user quota (no secrets).
 
@@ -161,3 +166,5 @@ npm run dev      # Starts Express + Vite middleware on http://localhost:3000
 npm run build    # Compiles React frontend into /dist
 NODE_ENV=production npm start
 ```
+
+Before and after a release: `npm test` and `./scripts/smoke.sh <address>`. Settings: `docs/15-agent-credentials-and-patches.md`.
