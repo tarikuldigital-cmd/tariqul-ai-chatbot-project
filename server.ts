@@ -297,6 +297,7 @@ async function startServer() {
     const { text: fullReply, model: usedModel } = await streamAnswer({
       gateway: gw,
       model: targetModel,
+      fallbackModel: gw.fastModel,
       modelLabel: modeLabel,
       mode,
       history: safeHistory,

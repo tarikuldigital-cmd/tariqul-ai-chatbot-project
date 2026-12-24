@@ -15,7 +15,7 @@ This document describes the live Node.js + Express + React + Vite implementation
 | Backend | Node.js 22, Express 5 (`tsx server.ts` in dev, `node dist-server/server.js` in prod) | `server.ts`, `server/auth.ts`, `server/store.ts` |
 | Authentication | Firebase Authentication (Google Sign-In popup) | `src/firebase.ts`, `firebase-applet-config.json`, `server/auth.ts` |
 | Server Storage | MySQL or MariaDB (InnoDB). Tables are created on first use. The gateway key is stored with AES-256-GCM encryption | `server/db.ts`, `server/store.ts` |
-| AI Gateway | OpenAI-compatible SSE streaming endpoint (`/chat/completions`), optional server-side Gemini fallback, two attempts at most | `server/ai.ts` |
+| AI Gateway | OpenAI-compatible SSE streaming endpoint (`/chat/completions`), optional server-side Gemini fallback, two attempts at most. After HTTP 502, 503 or 504 the second attempt uses the fast model, and that model is used first for the next 5 minutes | `server/ai.ts` |
 | Installable app | `vite-plugin-pwa`: manifest and service worker. API answers are never cached | `vite.config.ts`, `public/` |
 
 > **Firebase note:** Firebase is used only for Google sign-in, through the owner's project `ai-tariq` (`firebase-applet-config.json`, public web values). All data is in MySQL. New site addresses must be added to Authentication > Settings > Authorized domains.
@@ -36,7 +36,7 @@ This document describes the live Node.js + Express + React + Vite implementation
 ├── server.ts                         # Express 5 server + API routes + Vite dev middleware
 ├── server/
 │   ├── auth.ts                       # Firebase ID token verification & RBAC middleware
-│   ├── ai.ts                         # AI providers: gateway, one retry, Gemini fallback
+│   ├── ai.ts                         # AI providers: gateway, fast-model fallback, Gemini fallback
 │   ├── db.ts                         # MySQL pool, table definitions, transactions
 │   └── store.ts                      # Data persistence, quotas, encryption, chats, skills, stats
 └── src/
