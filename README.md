@@ -1,73 +1,21 @@
 # Tariq AI
 
-ঠিকানা: `ai.tariqul.digital` (এখনো চালু হয়নি)
+> A free, Bangla-first AI chatbot at `ai.tariqul.digital` powered by our custom FreeLLM router gateway (`ai.bunonfabrics.com`), Firebase Auth/Firestore, and Google Drive backup.
 
-নিজের ডোমেইনে, নিজের নামে চলা একটি ফ্রি এআই চ্যাটবট। ইউজার একটাই চ্যাটবক্স দেখবেন। পেছনে ব্যাকএন্ড ঠিক করবে প্রশ্নটা ChatGPT (OpenAI), Gemini নাকি Grok-এর কাছে যাবে, আর দরকার হলে কয়েকটার উত্তর মিলিয়ে একটা উত্তর দেবে।
+## Stack & Architecture
+- **Frontend**: React + Vite + Tailwind CSS (`apps/web`)
+- **Backend / Server**: Node.js (`server.js`)
+- **Database & Auth**: Firebase Firestore & Firebase Auth
+- **AI Gateway**: FreeLLM Router (`ai.bunonfabrics.com/v1/chat/completions`)
 
-> অবস্থা: পরিকল্পনা পর্যায়। কোড এখনো শুরু হয়নি।
+## Getting Started
 
-## এক নজরে
-
-| বিষয় | সিদ্ধান্ত |
-|---|---|
-| কার জন্য | সবাই, একদম নতুন থেকে অ্যাডভান্স ইউজার। ই-কমার্স একটি বিশেষ অংশ |
-| ইউজারের খরচ | ফ্রি |
-| আসল খরচ | API টোকেনের বিল, যা মালিক দেবেন |
-| এআই প্রোভাইডার | OpenAI, Google Gemini, xAI Grok। পরে আরও যোগ করা যাবে |
-| মূল কৌশল | সহজ প্রশ্ন সস্তা মডেলে, কঠিন প্রশ্ন শক্তিশালী মডেলে |
-| সুরক্ষা | সব API key শুধু ব্যাকএন্ডে, ইউজারপ্রতি দৈনিক লিমিট, মাসিক বাজেট শেষ হলে নিজে থেকে থামা |
-
-## কীভাবে কাজ করে
-
-```mermaid
-flowchart LR
-    U[ইউজার] --> F[ওয়েবসাইট]
-    F --> B[ব্যাকএন্ড]
-    B --> L{লিমিট ও বাজেট}
-    L -->|শেষ| X[ভদ্র বার্তা]
-    L -->|আছে| R[রাউটার]
-    R --> O[OpenAI]
-    R --> G[Gemini]
-    R --> K[Grok]
-    O --> A[উত্তর]
-    G --> A
-    K --> A
-    A --> F
-```
-
-## এআই এজেন্টের জন্য
-
-- [AGENTS.md](AGENTS.md): কী চাই, কী করা যাবে না, আর ধাপে ধাপে কীভাবে বানাতে হবে
-- [TEAMWORK.md](TEAMWORK.md): দুজনের দুই Claude এজেন্ট কীভাবে একসঙ্গে কাজ করবে
-- [llms.txt](llms.txt): সব ডকুমেন্টের সূচি
-- [llms-full.txt](llms-full.txt): পুরো ডকুমেন্টেশন এক ফাইলে
-
-## ডকুমেন্টেশন
-
-1. [ফ্রন্টএন্ড: ইউজার কী কী পাবেন](docs/01-frontend-features.md)
-2. [ব্যাকএন্ড ও অ্যাডমিন প্যানেল](docs/02-backend-admin.md)
-3. [রাউটারের অ্যালগোরিদম](docs/03-router-algorithm.md)
-4. [আর্কিটেকচার, ডাটাবেস ও API](docs/04-architecture.md)
-5. [খরচ ও ফ্রি লিমিট](docs/05-cost-and-limits.md)
-6. [নিরাপত্তা ও প্রোভাইডারের শর্ত](docs/06-security-and-terms.md)
-7. [কাজের ধাপ](docs/07-roadmap.md)
-8. [অ্যাডভান্স ফিচার: ছবি, ভয়েস, ভিডিও, গবেষণা](docs/08-advanced-features.md)
-9. [মোবাইল অ্যাপ](docs/09-mobile-app.md)
-10. [MCP, বিজ্ঞাপন বিশ্লেষণ ও এজেন্ট](docs/10-mcp-marketing-agents.md)
-11. [মানুষ যেন ব্যবহার করে: আইডিয়া মেশিন ও প্রচার](docs/11-growth-ideas.md)
-12. [ই-কমার্স হাব: উদ্যোক্তাদের জন্য](docs/12-ecommerce-hub.md)
-13. **[সবার জন্য: জিরো থেকে অ্যাডভান্স](docs/13-user-levels.md)**
-14. [কোড হাব: নতুন থেকে পেশাদার ডেভেলপার](docs/14-developer-hub.md)
-
-## এখনো ঠিক করা বাকি
-
-- [x] নাম: Tariq AI
-- [x] ঠিকানা: `ai.tariqul.digital`
-- [ ] লোগো
-- [ ] `tariqul.digital` ডোমেইনের DNS কোথায়
-- [ ] মাসিক API বাজেট (মালিক নিজে ঠিক করবেন)
-- [x] প্রযুক্তি: PHP + MySQL, বর্তমান Hostinger প্ল্যানে
-
----
-
-Developed by Tarikul Islam
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
+2. Configure environment variables in `.env` (refer to `.env.example`).
+3. Run development server:
+   ```bash
+   npm run dev
+   ```
