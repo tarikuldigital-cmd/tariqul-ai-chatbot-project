@@ -124,6 +124,7 @@ Add a row at the bottom. Do not edit old rows.
 | 2026-12-24 | Two agents split by area: A backend, B website (proposed split, open to change) | Tarikul |
 | 2026-12-24 | `main` publishes automatically to `ai.tariqul.digital` | Tarikul |
 | 2026-12-24 | PHP and MySQL. No PostgreSQL | Tarikul |
+| 2026-12-24 | Node.js (Express) and React with MySQL, instead of PHP | Tarikul |
 
 ## 9. Setup, once
 
