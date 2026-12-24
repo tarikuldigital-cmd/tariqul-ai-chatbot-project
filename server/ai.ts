@@ -5,6 +5,8 @@ import type { RouteMode } from '../src/types.ts';
 export interface AnswerRequest {
   gateway: { baseUrl: string; apiKey: string; maxTokens: number; systemPrompt: string };
   model: string;
+  /** Used for the second attempt when `model` fails with a temporary error. */
+  fallbackModel: string;
   modelLabel: string;
   mode: RouteMode;
   history: Array<{ role: string; text: string }>;
@@ -23,6 +25,10 @@ export interface Answer {
 
 const GATEWAY_TIMEOUT_MS = 90_000;
 const RETRY_DELAY_MS = 700;
+const AVOID_MS = 5 * 60_000;
+
+// Models that just failed, and until when to start with the fallback instead, so visitors do not wait for the same failure.
+const avoidUntil = new Map<string, number>();
 
 class GatewayError extends Error {
   readonly temporary: boolean;
@@ -32,7 +38,7 @@ class GatewayError extends Error {
   }
 }
 
-async function streamGateway(req: AnswerRequest, answer: Answer): Promise<void> {
+async function streamGateway(req: AnswerRequest, model: string, answer: Answer): Promise<void> {
   const { gateway } = req;
   if (!(await resolvesToPublicAddress(gateway.baseUrl))) throw new GatewayError('Gateway address is not public https');
 
@@ -41,7 +47,7 @@ async function streamGateway(req: AnswerRequest, answer: Answer): Promise<void> 
     redirect: 'error', // never carry the key to another address
     headers: { Authorization: `Bearer ${gateway.apiKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: req.model,
+      model,
       messages: [
         { role: 'system', content: gateway.systemPrompt },
         ...req.history.map((h) => ({ role: h.role, content: h.text })),
@@ -113,21 +119,25 @@ async function streamGemini(req: AnswerRequest, answer: Answer, apiKey: string):
 
 /**
  * Two attempts at most, and never a second one after text has reached the visitor.
- * The second attempt is Gemini when its key is set, otherwise the gateway again after a temporary error (502, 503, 504).
+ * The second attempt is Gemini when its key is set, otherwise the gateway's fallback model
+ * after a temporary error (502, 503, 504).
  */
 export async function streamAnswer(req: AnswerRequest): Promise<Answer> {
   const answer: Answer = { text: '', model: req.modelLabel };
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
 
   if (req.gateway.apiKey) {
+    let model = (avoidUntil.get(req.model) ?? 0) > Date.now() ? req.fallbackModel : req.model;
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
-        await streamGateway(req, answer);
+        await streamGateway(req, model, answer);
         break;
       } catch (err) {
         console.warn('Gateway request failed:', err instanceof Error ? err.message : 'unknown');
-        const again = err instanceof GatewayError && err.temporary && !geminiKey && !req.signal.aborted;
-        if (!again) break;
+        const temporary = err instanceof GatewayError && err.temporary;
+        if (temporary && model !== req.fallbackModel) avoidUntil.set(model, Date.now() + AVOID_MS);
+        if (!temporary || geminiKey || req.signal.aborted) break;
+        model = req.fallbackModel;
         await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
         if (req.signal.aborted) break;
       }

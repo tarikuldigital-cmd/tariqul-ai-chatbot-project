@@ -26,7 +26,7 @@ async function ask(over: Partial<AnswerRequest> = {}, baseUrl = 'https://1.1.1.1
   let shown = '';
   const answer = await streamAnswer({
     gateway: { baseUrl, apiKey: 'fake-key', maxTokens: 50, systemPrompt: 'test' },
-    model: 'auto', modelLabel: 'Router', mode: 'auto', history: [], message: 'হ্যালো',
+    model: 'auto', fallbackModel: 'auto:fast', modelLabel: 'Router', mode: 'auto', history: [], message: 'হ্যালো',
     signal: new AbortController().signal, onModel: () => {}, onText: (t) => { shown += t; }, ...over,
   });
   return { ...answer, shown };
@@ -40,10 +40,23 @@ test('streams the answer, skips broken lines and caps the output', async () => {
   assert.equal(calls[0].redirect, 'error');
 });
 
-test('a temporary gateway error is tried once more', async () => {
+const models = (calls: RequestInit[]) => calls.map((c) => JSON.parse(String(c.body)).model);
+
+test('after a temporary error the fallback model answers, and the next question starts with it', async () => {
   const calls = fakeGateway(status(502), stream(words('ঠিক আছে')));
-  assert.equal((await ask()).text, 'ঠিক আছে');
-  assert.equal(calls.length, 2);
+  assert.equal((await ask({ model: 'broken' })).text, 'ঠিক আছে');
+  assert.equal((await ask({ model: 'broken' })).text, 'ঠিক আছে');
+  assert.equal((await ask({ model: 'other' })).text, 'ঠিক আছে');
+  assert.deepEqual(models(calls), ['broken', 'auto:fast', 'auto:fast', 'other']);
+});
+
+test('the failed model is tried again after five minutes', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const calls = fakeGateway(status(502), stream(words('হ্যাঁ')));
+  await ask({ model: 'recovers' });
+  t.mock.timers.tick(5 * 60_000 + 1);
+  await ask({ model: 'recovers' });
+  assert.deepEqual(models(calls), ['recovers', 'auto:fast', 'recovers']);
 });
 
 test('never more than two attempts, and no retry when the key is refused', async () => {
