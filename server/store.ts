@@ -1,6 +1,6 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import crypto from 'node:crypto';
+import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { ready, tx } from './db.ts';
 import type {
   AdminOverviewStats,
   AdminSettings,
@@ -34,12 +34,6 @@ interface StoredSettings {
   features: AppFeatures;
 }
 
-interface GuestUsageRecord {
-  used: number;
-  date: string;
-  lastSeenAt: string;
-}
-
 interface UsageLogEntry {
   id: string;
   date: string;
@@ -53,26 +47,13 @@ interface UsageLogEntry {
   createdAt: string;
 }
 
-interface DatabaseShape {
-  settings: StoredSettings;
-  users: Record<string, UserProfile>;
-  guestUsage: Record<string, GuestUsageRecord>;
-  chats: Record<string, ChatSession>;
-  skills: Skill[];
-  usageLogs: UsageLogEntry[];
+export function canStoreSecrets(): boolean {
+  return (process.env.KEY_ENCRYPTION_SECRET?.trim().length ?? 0) >= 16;
 }
 
-const DATA_DIR = path.resolve(process.cwd(), '.data');
-const DB_FILE = path.join(DATA_DIR, 'tariq-ai-db.json');
-
-const EPHEMERAL_SECRET = crypto.randomBytes(32);
-
 function getEncryptionKey(): Buffer {
-  const envSecret = process.env.KEY_ENCRYPTION_SECRET?.trim();
-  if (envSecret && envSecret.length >= 8) {
-    return crypto.createHash('sha256').update(envSecret).digest();
-  }
-  return EPHEMERAL_SECRET;
+  if (!canStoreSecrets()) throw new Error('KEY_ENCRYPTION_SECRET is missing or shorter than 16 characters');
+  return crypto.createHash('sha256').update(process.env.KEY_ENCRYPTION_SECRET!.trim()).digest();
 }
 
 export function encryptSecret(plain: string): string {
@@ -118,10 +99,10 @@ export function nextResetIso(): string {
   return d.toISOString();
 }
 
+// No default on purpose: without OWNER_EMAIL nobody becomes an admin automatically.
 export function isOwnerEmail(email: string | null | undefined): boolean {
-  if (!email) return false;
-  const owner = (process.env.OWNER_EMAIL || 'nasrul8879@gmail.com').trim().toLowerCase();
-  return email.trim().toLowerCase() === owner;
+  const owner = process.env.OWNER_EMAIL?.trim().toLowerCase();
+  return Boolean(owner && email && email.trim().toLowerCase() === owner);
 }
 
 export function isSafeExternalUrl(raw: string): boolean {
@@ -219,9 +200,7 @@ const DEFAULT_SKILLS: Skill[] = [
   },
 ];
 
-function createDefaultDb(): DatabaseShape {
-  return {
-    settings: {
+const defaultSettings = (): StoredSettings => ({
       gatewayBaseUrl: process.env.UNIFIED_BASE_URL?.trim() || 'https://ai.bunonfabrics.com/v1',
       encryptedApiKey: '',
       apiKeyLast4: '',
@@ -245,61 +224,68 @@ function createDefaultDb(): DatabaseShape {
         defaultEasyMode: true,
         allowGuestChat: true,
       },
-    },
-    users: {},
-    guestUsage: {},
-    chats: {},
-    skills: DEFAULT_SKILLS,
-    usageLogs: [],
+    });
+
+type Row = RowDataPacket & Record<string, any>;
+
+async function rows(sql: string, params: any[] = [], conn?: PoolConnection): Promise<Row[]> {
+  const [r] = await (conn ?? (await ready())).query<Row[]>(sql, params);
+  return r;
+}
+
+async function run(sql: string, params: any[] = [], conn?: PoolConnection): Promise<number> {
+  const [r] = await (conn ?? (await ready())).query<ResultSetHeader>(sql, params);
+  return r.affectedRows;
+}
+
+export async function seedDefaults(): Promise<void> {
+  const first = await run("INSERT IGNORE INTO settings (id, data) VALUES ('main', ?)", [JSON.stringify(defaultSettings())]);
+  if (first) for (const sk of DEFAULT_SKILLS) await saveSkill(sk);
+}
+
+function saveSkill(sk: Skill): Promise<number> {
+  return run('REPLACE INTO skills (id, sort_order, data) VALUES (?, ?, ?)', [sk.id, sk.sortOrder, JSON.stringify(sk)]);
+}
+
+async function getSettings(conn?: PoolConnection, lock = false): Promise<StoredSettings> {
+  const [r] = await rows(`SELECT data FROM settings WHERE id = 'main'${lock ? ' FOR UPDATE' : ''}`, [], conn);
+  const d = defaultSettings();
+  const saved = r ? (JSON.parse(r.data) as Partial<StoredSettings>) : {};
+  return { ...d, ...saved, features: { ...d.features, ...(saved.features || {}) } };
+}
+
+function toUser(r: Row): UserProfile {
+  const today = todayKey();
+  return {
+    uid: r.uid,
+    email: r.email,
+    name: r.name,
+    photoURL: r.photo_url,
+    role: r.role as UserRole,
+    banned: Boolean(r.banned),
+    dailyLimitOverride: r.daily_limit_override,
+    messagesToday: r.last_message_date === today ? r.messages_today : 0,
+    lastMessageDate: today,
+    totalMessages: r.total_messages,
+    createdAt: r.created_at,
+    lastSeenAt: r.last_seen_at,
   };
 }
 
-let dbCache: DatabaseShape | null = null;
-
-function loadDb(): DatabaseShape {
-  if (dbCache) return dbCache;
-  try {
-    if (fs.existsSync(DB_FILE)) {
-      const raw = fs.readFileSync(DB_FILE, 'utf8');
-      const parsed = JSON.parse(raw) as Partial<DatabaseShape>;
-      const defaults = createDefaultDb();
-      dbCache = {
-        settings: {
-          ...defaults.settings,
-          ...(parsed.settings || {}),
-          features: {
-            ...defaults.settings.features,
-            ...(parsed.settings?.features || {}),
-          },
-        },
-        users: parsed.users || {},
-        guestUsage: parsed.guestUsage || {},
-        chats: parsed.chats || {},
-        skills: Array.isArray(parsed.skills) && parsed.skills.length > 0 ? parsed.skills : DEFAULT_SKILLS,
-        usageLogs: Array.isArray(parsed.usageLogs) ? parsed.usageLogs : [],
-      };
-      return dbCache;
-    }
-  } catch (err) {
-    console.warn('Could not read data store, initializing fresh state:', err instanceof Error ? err.message : 'unknown');
-  }
-  dbCache = createDefaultDb();
-  persistDb(dbCache);
-  return dbCache;
+function toChat(r: Row): ChatSession {
+  const messages = JSON.parse(r.messages) as ChatMessage[];
+  return {
+    id: r.id,
+    userId: r.user_id,
+    title: r.title,
+    messages,
+    messageCount: messages.length,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
 }
 
-function persistDb(db: DatabaseShape): void {
-  try {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    const tmp = `${DB_FILE}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(db, null, 2), { encoding: 'utf8', mode: 0o600 });
-    fs.renameSync(tmp, DB_FILE);
-  } catch (err) {
-    console.warn('Could not persist data store:', err instanceof Error ? err.message : 'unknown');
-  }
-}
-
-export function getResolvedGatewayConfig(): {
+export async function getResolvedGatewayConfig(): Promise<{
   baseUrl: string;
   apiKey: string;
   source: 'admin' | 'env' | 'none';
@@ -308,9 +294,8 @@ export function getResolvedGatewayConfig(): {
   deepModel: string;
   maxTokens: number;
   systemPrompt: string;
-} {
-  const db = loadDb();
-  const s = db.settings;
+}> {
+  const s = await getSettings();
   const adminKey = s.encryptedApiKey ? decryptSecret(s.encryptedApiKey) : '';
   const envKey = process.env.UNIFIED_API_KEY?.trim() || '';
   const baseUrl = (s.gatewayBaseUrl || process.env.UNIFIED_BASE_URL || 'https://ai.bunonfabrics.com/v1').replace(/\/+$/, '');
@@ -351,9 +336,8 @@ export function getResolvedGatewayConfig(): {
   };
 }
 
-export function getPublicConfig(): PublicConfig {
-  const db = loadDb();
-  const s = db.settings;
+export async function getPublicConfig(): Promise<PublicConfig> {
+  const s = await getSettings();
   return {
     appName: 'Tariq AI',
     guestDailyLimit: s.guestDailyLimit,
@@ -361,48 +345,35 @@ export function getPublicConfig(): PublicConfig {
     maintenanceMode: s.maintenanceMode,
     noticeBannerBn: s.noticeBannerBn,
     noticeBannerEn: s.noticeBannerEn,
-    features: { ...s.features },
-    skills: [...db.skills]
-      .filter((sk) => sk.enabled)
-      .sort((a, b) => a.sortOrder - b.sortOrder),
+    features: s.features,
+    skills: (await listAllSkills()).filter((sk) => sk.enabled),
   };
 }
 
-export function getAdminSettings(): AdminSettings {
-  const db = loadDb();
-  const s = db.settings;
-  const resolved = getResolvedGatewayConfig();
-  const last4 =
-    resolved.source === 'admin'
-      ? s.apiKeyLast4
-      : resolved.source === 'env'
-        ? resolved.apiKey.slice(-4)
-        : '';
-
+export async function getAdminSettings(): Promise<AdminSettings> {
+  const { encryptedApiKey: _hidden, apiKeyLast4, ...visible } = await getSettings();
+  const resolved = await getResolvedGatewayConfig();
   return {
-    gatewayBaseUrl: s.gatewayBaseUrl,
+    ...visible,
     apiKeyConfigured: resolved.source !== 'none',
-    apiKeyLast4: last4,
+    apiKeyLast4: resolved.source === 'admin' ? apiKeyLast4 : resolved.apiKey.slice(-4),
     apiKeySource: resolved.source,
-    defaultModel: s.defaultModel,
-    fastModel: s.fastModel,
-    deepModel: s.deepModel,
-    maxTokens: s.maxTokens,
-    systemPrompt: s.systemPrompt,
-    guestDailyLimit: s.guestDailyLimit,
-    userDailyLimit: s.userDailyLimit,
-    monthlyBudgetMessages: s.monthlyBudgetMessages,
-    maintenanceMode: s.maintenanceMode,
-    noticeBannerBn: s.noticeBannerBn,
-    noticeBannerEn: s.noticeBannerEn,
-    features: { ...s.features },
   };
 }
 
-export function updateAdminSettings(patch: Record<string, unknown>): { settings?: AdminSettings; error?: string } {
-  const db = loadDb();
-  const s = db.settings;
+export async function updateAdminSettings(
+  patch: Record<string, unknown>
+): Promise<{ settings?: AdminSettings; error?: string }> {
+  const error = await tx(async (conn) => {
+    const s = await getSettings(conn, true);
+    const problem = applySettingsPatch(s, patch);
+    if (!problem) await run("UPDATE settings SET data = ? WHERE id = 'main'", [JSON.stringify(s)], conn);
+    return problem;
+  });
+  return error ?? { settings: await getAdminSettings() };
+}
 
+function applySettingsPatch(s: StoredSettings, patch: Record<string, unknown>): { error: string } | null {
   if (typeof patch.gatewayBaseUrl === 'string') {
     const trimmed = patch.gatewayBaseUrl.trim().replace(/\/+$/, '');
     if (trimmed && !isSafeExternalUrl(trimmed)) {
@@ -416,6 +387,8 @@ export function updateAdminSettings(patch: Record<string, unknown>): { settings?
     if (trimmedKey === '__CLEAR__') {
       s.encryptedApiKey = '';
       s.apiKeyLast4 = '';
+    } else if (trimmedKey && !canStoreSecrets()) {
+      return { error: 'Set KEY_ENCRYPTION_SECRET on the server before saving a key here.' };
     } else if (trimmedKey.length >= 6 && trimmedKey.length <= 400) {
       s.encryptedApiKey = encryptSecret(trimmedKey);
       s.apiKeyLast4 = trimmedKey.slice(-4);
@@ -467,293 +440,212 @@ export function updateAdminSettings(patch: Record<string, unknown>): { settings?
     if (typeof f.allowGuestChat === 'boolean') s.features.allowGuestChat = f.allowGuestChat;
   }
 
-  persistDb(db);
-  return { settings: getAdminSettings() };
+  return null;
 }
 
-export function upsertVerifiedUser(identity: {
+export async function upsertVerifiedUser(identity: {
   uid: string;
   email: string;
   emailVerified: boolean;
   name: string;
   photoURL: string;
-}): UserProfile {
-  const db = loadDb();
+}): Promise<UserProfile> {
   const now = new Date().toISOString();
-  const today = todayKey();
-  const existing = db.users[identity.uid];
-  const owner = identity.emailVerified && isOwnerEmail(identity.email);
-
-  if (!existing) {
-    const profile: UserProfile = {
-      uid: identity.uid,
-      email: identity.email,
-      name: identity.name || identity.email.split('@')[0] || 'User',
-      photoURL: identity.photoURL || '',
-      role: owner ? 'admin' : 'user',
-      banned: false,
-      dailyLimitOverride: null,
-      messagesToday: 0,
-      lastMessageDate: today,
-      totalMessages: 0,
-      createdAt: now,
-      lastSeenAt: now,
-    };
-    db.users[identity.uid] = profile;
-    persistDb(db);
-    return profile;
-  }
-
-  existing.email = identity.email || existing.email;
-  existing.name = identity.name || existing.name;
-  existing.photoURL = identity.photoURL || existing.photoURL;
-  existing.lastSeenAt = now;
-  if (owner && existing.role !== 'admin') {
-    existing.role = 'admin';
-  }
-  if (existing.lastMessageDate !== today) {
-    existing.messagesToday = 0;
-    existing.lastMessageDate = today;
-  }
-  persistDb(db);
-  return existing;
+  const role = identity.emailVerified && isOwnerEmail(identity.email) ? 'admin' : 'user';
+  await run(
+    `INSERT INTO users (uid, email, name, photo_url, role, last_message_date, created_at, last_seen_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE email = VALUES(email), name = VALUES(name), photo_url = VALUES(photo_url),
+       last_seen_at = VALUES(last_seen_at), role = IF(VALUES(role) = 'admin', 'admin', role)`,
+    [identity.uid, identity.email.slice(0, 255), (identity.name || 'User').slice(0, 190),
+      (identity.photoURL || '').slice(0, 1000), role, todayKey(), now, now]
+  );
+  return (await getUserByUid(identity.uid))!;
 }
 
-export function getUserByUid(uid: string): UserProfile | null {
-  const db = loadDb();
-  const u = db.users[uid];
-  if (!u) return null;
-  const today = todayKey();
-  if (u.lastMessageDate !== today) {
-    u.messagesToday = 0;
-    u.lastMessageDate = today;
-    persistDb(db);
-  }
-  return u;
+export async function getUserByUid(uid: string): Promise<UserProfile | null> {
+  const [r] = await rows('SELECT * FROM users WHERE uid = ?', [uid]);
+  return r ? toUser(r) : null;
 }
 
-export function listAllUsers(): UserProfile[] {
-  const db = loadDb();
-  const today = todayKey();
-  return Object.values(db.users)
-    .map((u) =>
-      u.lastMessageDate === today ? u : { ...u, messagesToday: 0, lastMessageDate: today }
-    )
-    .sort((a, b) => (a.lastSeenAt < b.lastSeenAt ? 1 : -1));
+export async function listAllUsers(): Promise<UserProfile[]> {
+  return (await rows('SELECT * FROM users ORDER BY last_seen_at DESC LIMIT 1000')).map(toUser);
 }
 
-export function updateUserAdminFields(
+export async function updateUserAdminFields(
   targetUid: string,
   actorUid: string,
   patch: { role?: unknown; banned?: unknown; dailyLimitOverride?: unknown }
-): { user?: UserProfile; error?: string } {
-  const db = loadDb();
-  const target = db.users[targetUid];
+): Promise<{ user?: UserProfile; error?: string }> {
+  const target = await getUserByUid(targetUid);
   if (!target) return { error: 'User not found.' };
+  const owner = isOwnerEmail(target.email);
+  const self = targetUid === actorUid;
 
   if (patch.role === 'user' || patch.role === 'admin') {
-    if (targetUid === actorUid && patch.role !== 'admin') {
-      return { error: 'You cannot remove your own admin role.' };
-    }
-    if (isOwnerEmail(target.email) && patch.role !== 'admin') {
-      return { error: 'The primary owner must remain an admin.' };
-    }
-    target.role = patch.role as UserRole;
+    if (self && patch.role !== 'admin') return { error: 'You cannot remove your own admin role.' };
+    if (owner && patch.role !== 'admin') return { error: 'The primary owner must remain an admin.' };
+    target.role = patch.role;
   }
-
   if (typeof patch.banned === 'boolean') {
-    if (targetUid === actorUid && patch.banned) {
-      return { error: 'You cannot suspend your own account.' };
-    }
-    if (isOwnerEmail(target.email) && patch.banned) {
-      return { error: 'The primary owner cannot be suspended.' };
-    }
+    if (self && patch.banned) return { error: 'You cannot suspend your own account.' };
+    if (owner && patch.banned) return { error: 'The primary owner cannot be suspended.' };
     target.banned = patch.banned;
   }
-
-  if (patch.dailyLimitOverride === null || patch.dailyLimitOverride === '') {
-    target.dailyLimitOverride = null;
-  } else if (typeof patch.dailyLimitOverride === 'number' && Number.isFinite(patch.dailyLimitOverride)) {
-    target.dailyLimitOverride = Math.min(2000, Math.max(0, Math.floor(patch.dailyLimitOverride)));
+  const limit = patch.dailyLimitOverride;
+  if (limit === null || limit === '') target.dailyLimitOverride = null;
+  else if (typeof limit === 'number' && Number.isFinite(limit)) {
+    target.dailyLimitOverride = Math.min(2000, Math.max(0, Math.floor(limit)));
   }
 
-  persistDb(db);
+  await run('UPDATE users SET role = ?, banned = ?, daily_limit_override = ? WHERE uid = ?', [
+    target.role, target.banned, target.dailyLimitOverride, targetUid,
+  ]);
   return { user: target };
 }
 
-export function getQuotaStatusForUser(user: UserProfile): QuotaStatus {
-  const db = loadDb();
-  const today = todayKey();
-  const used = user.lastMessageDate === today ? user.messagesToday : 0;
-  const limit = user.dailyLimitOverride ?? db.settings.userDailyLimit;
-  return {
-    isGuest: false,
-    used,
-    limit,
-    remaining: Math.max(0, limit - used),
-    resetsAt: nextResetIso(),
-  };
+function quota(isGuest: boolean, used: number, limit: number): QuotaStatus {
+  return { isGuest, used, limit, remaining: Math.max(0, limit - used), resetsAt: nextResetIso() };
 }
 
-export function getQuotaStatusForGuest(guestId: string): QuotaStatus {
-  const db = loadDb();
-  const today = todayKey();
-  const rec = db.guestUsage[guestId];
-  const used = rec && rec.date === today ? rec.used : 0;
-  const limit = db.settings.features.allowGuestChat ? db.settings.guestDailyLimit : 0;
-  return {
-    isGuest: true,
-    used,
-    limit,
-    remaining: Math.max(0, limit - used),
-    resetsAt: nextResetIso(),
-  };
+export async function getQuotaStatusForUser(user: UserProfile): Promise<QuotaStatus> {
+  return quota(false, user.messagesToday, user.dailyLimitOverride ?? (await getSettings()).userDailyLimit);
 }
 
-export function isMonthlyBudgetExceeded(): boolean {
-  const db = loadDb();
+export async function getQuotaStatusForGuest(guestId: string): Promise<QuotaStatus> {
+  const s = await getSettings();
+  const [r] = await rows('SELECT used FROM guest_usage WHERE id = ? AND day = ?', [guestId, todayKey()]);
+  return quota(true, r?.used ?? 0, s.features.allowGuestChat ? s.guestDailyLimit : 0);
+}
+
+// The device id comes from the browser, so it can be changed freely. The network row limits that:
+// everyone behind one address together gets this many times the guest limit (mobile operators share addresses).
+const GUEST_NETWORK_FACTOR = 10;
+
+type Actor = { user?: UserProfile; guestId?: string; networkId?: string };
+type DenyCode = 'login_required' | 'quota_exceeded' | 'budget_exceeded' | 'banned' | 'maintenance';
+
+// Every check and increment happens in one transaction that locks the month row first,
+// so parallel requests cannot pass the limits or the budget.
+export async function reserveQuota(
+  actor: Actor
+): Promise<{ allowed: boolean; code?: DenyCode; quota: QuotaStatus }> {
+  const today = todayKey();
   const month = currentMonthKey();
-  const used = db.usageLogs.filter((l) => l.month === month).length;
-  return used >= db.settings.monthlyBudgetMessages;
-}
+  await run('INSERT IGNORE INTO monthly_usage (month, used) VALUES (?, 0)', [month]);
 
-export function reserveQuota(actor: { user?: UserProfile; guestId?: string }): {
-  allowed: boolean;
-  code?: 'login_required' | 'quota_exceeded' | 'budget_exceeded' | 'banned' | 'maintenance';
-  quota: QuotaStatus;
-} {
-  const db = loadDb();
-  const today = todayKey();
+  return tx(async (conn) => {
+    const s = await getSettings(conn);
+    const [m] = await rows('SELECT used FROM monthly_usage WHERE month = ? FOR UPDATE', [month], conn);
+    const overBudget = m.used >= s.monthlyBudgetMessages;
+    const spend = () => run('UPDATE monthly_usage SET used = used + 1 WHERE month = ?', [month], conn);
 
-  if (actor.user) {
-    if (actor.user.banned) {
-      return { allowed: false, code: 'banned', quota: getQuotaStatusForUser(actor.user) };
+    if (actor.user) {
+      const [r] = await rows('SELECT * FROM users WHERE uid = ? FOR UPDATE', [actor.user.uid], conn);
+      const u = toUser(r);
+      const admin = u.role === 'admin';
+      const limit = u.dailyLimitOverride ?? s.userDailyLimit;
+      const deny = (code: DenyCode) => ({ allowed: false, code, quota: quota(false, u.messagesToday, limit) });
+      if (u.banned) return deny('banned');
+      if (s.maintenanceMode && !admin) return deny('maintenance');
+      if (overBudget) return deny('budget_exceeded');
+      if (u.messagesToday >= limit && !admin) return deny('quota_exceeded');
+      await run(
+        'UPDATE users SET messages_today = ?, last_message_date = ?, total_messages = total_messages + 1, last_seen_at = ? WHERE uid = ?',
+        [u.messagesToday + 1, today, new Date().toISOString(), u.uid],
+        conn
+      );
+      await spend();
+      return { allowed: true, quota: quota(false, u.messagesToday + 1, limit) };
     }
-    if (db.settings.maintenanceMode && actor.user.role !== 'admin') {
-      return { allowed: false, code: 'maintenance', quota: getQuotaStatusForUser(actor.user) };
-    }
-    if (isMonthlyBudgetExceeded() && actor.user.role !== 'admin') {
-      return { allowed: false, code: 'budget_exceeded', quota: getQuotaStatusForUser(actor.user) };
-    }
-    const stored = db.users[actor.user.uid];
-    if (stored.lastMessageDate !== today) {
-      stored.messagesToday = 0;
-      stored.lastMessageDate = today;
-    }
-    const limit = stored.dailyLimitOverride ?? db.settings.userDailyLimit;
-    if (stored.messagesToday >= limit && stored.role !== 'admin') {
-      return { allowed: false, code: 'quota_exceeded', quota: getQuotaStatusForUser(stored) };
-    }
-    stored.messagesToday += 1;
-    stored.totalMessages += 1;
-    stored.lastSeenAt = new Date().toISOString();
-    persistDb(db);
-    return { allowed: true, quota: getQuotaStatusForUser(stored) };
-  }
 
-  const gid = actor.guestId || 'anon';
-  if (db.settings.maintenanceMode) {
-    return { allowed: false, code: 'maintenance', quota: getQuotaStatusForGuest(gid) };
-  }
-  if (!db.settings.features.allowGuestChat || db.settings.guestDailyLimit <= 0) {
-    return { allowed: false, code: 'login_required', quota: getQuotaStatusForGuest(gid) };
-  }
-  if (isMonthlyBudgetExceeded()) {
-    return { allowed: false, code: 'budget_exceeded', quota: getQuotaStatusForGuest(gid) };
-  }
-
-  const rec = db.guestUsage[gid];
-  if (!rec || rec.date !== today) {
-    db.guestUsage[gid] = { used: 0, date: today, lastSeenAt: new Date().toISOString() };
-  }
-  if (db.guestUsage[gid].used >= db.settings.guestDailyLimit) {
-    return { allowed: false, code: 'login_required', quota: getQuotaStatusForGuest(gid) };
-  }
-  db.guestUsage[gid].used += 1;
-  db.guestUsage[gid].lastSeenAt = new Date().toISOString();
-  persistDb(db);
-  return { allowed: true, quota: getQuotaStatusForGuest(gid) };
-}
-
-export function refundQuota(actor: { user?: UserProfile; guestId?: string }): QuotaStatus {
-  const db = loadDb();
-  const today = todayKey();
-  if (actor.user) {
-    const stored = db.users[actor.user.uid];
-    if (stored && stored.lastMessageDate === today && stored.messagesToday > 0) {
-      stored.messagesToday -= 1;
-      stored.totalMessages = Math.max(0, stored.totalMessages - 1);
-      persistDb(db);
-    }
-    return getQuotaStatusForUser(stored || actor.user);
-  }
-  const gid = actor.guestId || 'anon';
-  const rec = db.guestUsage[gid];
-  if (rec && rec.date === today && rec.used > 0) {
-    rec.used -= 1;
-    persistDb(db);
-  }
-  return getQuotaStatusForGuest(gid);
-}
-
-export function recordUsageLog(entry: Omit<UsageLogEntry, 'id' | 'date' | 'month' | 'createdAt'>): void {
-  const db = loadDb();
-  const now = new Date();
-  db.usageLogs.push({
-    ...entry,
-    id: crypto.randomUUID(),
-    date: now.toISOString().slice(0, 10),
-    month: now.toISOString().slice(0, 7),
-    createdAt: now.toISOString(),
+    const device = actor.guestId || 'anon';
+    const network = actor.networkId || 'n_unknown';
+    const limit = s.features.allowGuestChat ? s.guestDailyLimit : 0;
+    const usage = await rows('SELECT id, used FROM guest_usage WHERE day = ? AND id IN (?, ?) FOR UPDATE', [today, device, network], conn);
+    const usedBy = (id: string): number => usage.find((r) => r.id === id)?.used ?? 0;
+    const deny = (code: DenyCode) => ({ allowed: false, code, quota: quota(true, usedBy(device), limit) });
+    if (s.maintenanceMode) return deny('maintenance');
+    if (limit <= 0) return deny('login_required');
+    if (overBudget) return deny('budget_exceeded');
+    if (usedBy(device) >= limit || usedBy(network) >= limit * GUEST_NETWORK_FACTOR) return deny('login_required');
+    await run(
+      'INSERT INTO guest_usage (id, day, used) VALUES (?, ?, 1), (?, ?, 1) ON DUPLICATE KEY UPDATE used = used + 1',
+      [device, today, network, today],
+      conn
+    );
+    await spend();
+    return { allowed: true, quota: quota(true, usedBy(device) + 1, limit) };
   });
-  if (db.usageLogs.length > 5000) {
-    db.usageLogs = db.usageLogs.slice(-5000);
-  }
-  persistDb(db);
 }
 
-export function listUserChats(uid: string): ChatSummary[] {
-  const db = loadDb();
-  return Object.values(db.chats)
-    .filter((c) => c.userId === uid)
-    .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
-    .map((c) => ({
-      id: c.id,
-      title: c.title,
-      messageCount: c.messages.length,
-      createdAt: c.createdAt,
-      updatedAt: c.updatedAt,
-    }));
+export async function refundQuota(actor: Actor): Promise<QuotaStatus> {
+  const today = todayKey();
+  await tx(async (conn) => {
+    await run('UPDATE monthly_usage SET used = used - 1 WHERE month = ? AND used > 0', [currentMonthKey()], conn);
+    if (actor.user) {
+      await run(
+        'UPDATE users SET messages_today = messages_today - 1, total_messages = GREATEST(total_messages, 1) - 1 WHERE uid = ? AND last_message_date = ? AND messages_today > 0',
+        [actor.user.uid, today],
+        conn
+      );
+    } else {
+      await run('UPDATE guest_usage SET used = used - 1 WHERE day = ? AND id IN (?, ?) AND used > 0',
+        [today, actor.guestId || 'anon', actor.networkId || 'n_unknown'], conn);
+    }
+  });
+  if (!actor.user) return getQuotaStatusForGuest(actor.guestId || 'anon');
+  return getQuotaStatusForUser((await getUserByUid(actor.user.uid)) ?? actor.user);
 }
 
-export function getUserChat(uid: string, chatId: string): ChatSession | null {
-  const db = loadDb();
-  const chat = db.chats[chatId];
-  if (!chat || chat.userId !== uid) return null;
-  return chat;
+export async function recordUsageLog(e: Omit<UsageLogEntry, 'id' | 'date' | 'month' | 'createdAt'>): Promise<void> {
+  await run(
+    'INSERT INTO usage_logs (day, actor_type, actor_id, mode, model, estimated_tokens, latency_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [todayKey(), e.actorType, e.actorId, e.mode, e.model.slice(0, 190), e.estimatedTokens, e.latencyMs, new Date().toISOString()]
+  );
 }
 
-export function exportUserChats(uid: string): ChatSession[] {
-  const db = loadDb();
-  return Object.values(db.chats)
-    .filter((c) => c.userId === uid)
-    .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+export async function listUserChats(uid: string): Promise<ChatSummary[]> {
+  const list = await rows(
+    'SELECT id, title, message_count, created_at, updated_at FROM chats WHERE user_id = ? ORDER BY updated_at DESC LIMIT 500',
+    [uid]
+  );
+  return list.map((r) => ({
+    id: r.id, title: r.title, messageCount: r.message_count, createdAt: r.created_at, updatedAt: r.updated_at,
+  }));
 }
 
-export function createUserChat(uid: string, title?: string): ChatSession {
-  const db = loadDb();
+export async function getUserChat(uid: string, chatId: string): Promise<ChatSession | null> {
+  const [r] = await rows('SELECT * FROM chats WHERE id = ? AND user_id = ?', [chatId, uid]);
+  return r ? toChat(r) : null;
+}
+
+export async function exportUserChats(uid: string): Promise<ChatSession[]> {
+  return (await rows('SELECT * FROM chats WHERE user_id = ? ORDER BY updated_at DESC', [uid])).map(toChat);
+}
+
+const NEW_CHAT_TITLE = 'নতুন কথোপকথন';
+
+function blankChat(uid: string, title?: string): ChatSession {
   const now = new Date().toISOString();
-  const chat: ChatSession = {
-    id: crypto.randomUUID(),
-    userId: uid,
-    title: (title || 'নতুন কথোপকথন').trim().slice(0, 80) || 'নতুন কথোপকথন',
-    messages: [],
-    createdAt: now,
-    updatedAt: now,
-    messageCount: 0,
+  return {
+    id: crypto.randomUUID(), userId: uid, title: (title || '').trim().slice(0, 80) || NEW_CHAT_TITLE,
+    messages: [], createdAt: now, updatedAt: now, messageCount: 0,
   };
-  db.chats[chat.id] = chat;
-  persistDb(db);
+}
+
+function saveChat(c: ChatSession, conn?: PoolConnection): Promise<number> {
+  return run(
+    `INSERT INTO chats (id, user_id, title, messages, message_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE title = VALUES(title), messages = VALUES(messages), message_count = VALUES(message_count), updated_at = VALUES(updated_at)`,
+    [c.id, c.userId, c.title, JSON.stringify(c.messages), c.messages.length, c.createdAt, c.updatedAt],
+    conn
+  );
+}
+
+export async function createUserChat(uid: string, title?: string): Promise<ChatSession> {
+  const chat = blankChat(uid, title);
+  await saveChat(chat);
   return chat;
 }
 
@@ -762,81 +654,51 @@ export function appendMessagesToChat(
   chatId: string | undefined,
   userMessage: ChatMessage,
   assistantMessage: ChatMessage
-): ChatSession {
-  const db = loadDb();
-  let chat = chatId ? db.chats[chatId] : undefined;
-  const now = new Date().toISOString();
-  if (!chat || chat.userId !== uid) {
-    const titleBase = userMessage.text.replace(/\s+/g, ' ').trim();
-    chat = {
-      id: crypto.randomUUID(),
-      userId: uid,
-      title: titleBase.length > 36 ? `${titleBase.slice(0, 36)}...` : titleBase || 'নতুন কথোপকথন',
-      messages: [],
-      createdAt: now,
-      updatedAt: now,
-      messageCount: 0,
-    };
-    db.chats[chat.id] = chat;
-  } else if (chat.messages.length === 0) {
-    const titleBase = userMessage.text.replace(/\s+/g, ' ').trim();
-    chat.title = titleBase.length > 36 ? `${titleBase.slice(0, 36)}...` : titleBase || chat.title;
-  }
-
-  chat.messages.push(userMessage, assistantMessage);
-  if (chat.messages.length > 200) {
-    chat.messages = chat.messages.slice(-200);
-  }
-  chat.messageCount = chat.messages.length;
-  chat.updatedAt = now;
-  persistDb(db);
-  return chat;
+): Promise<ChatSession> {
+  return tx(async (conn) => {
+    const [r] = chatId ? await rows('SELECT * FROM chats WHERE id = ? AND user_id = ? FOR UPDATE', [chatId, uid], conn) : [];
+    const chat = r ? toChat(r) : blankChat(uid);
+    if (chat.messages.length === 0) {
+      const base = userMessage.text.replace(/\s+/g, ' ').trim();
+      chat.title = (base.length > 36 ? `${base.slice(0, 36)}...` : base) || chat.title;
+    }
+    chat.messages = [...chat.messages, userMessage, assistantMessage].slice(-200);
+    chat.messageCount = chat.messages.length;
+    chat.updatedAt = new Date().toISOString();
+    await saveChat(chat, conn);
+    return chat;
+  });
 }
 
-export function renameUserChat(uid: string, chatId: string, title: string): ChatSession | null {
-  const db = loadDb();
-  const chat = db.chats[chatId];
-  if (!chat || chat.userId !== uid) return null;
+export async function renameUserChat(uid: string, chatId: string, title: string): Promise<ChatSession | null> {
   const clean = title.trim().slice(0, 80);
-  if (!clean) return chat;
-  chat.title = clean;
-  chat.updatedAt = new Date().toISOString();
-  persistDb(db);
-  return chat;
+  if (clean) {
+    await run('UPDATE chats SET title = ?, updated_at = ? WHERE id = ? AND user_id = ?', [clean, new Date().toISOString(), chatId, uid]);
+  }
+  return getUserChat(uid, chatId);
 }
 
-export function deleteUserChat(uid: string, chatId: string): boolean {
-  const db = loadDb();
-  const chat = db.chats[chatId];
-  if (!chat || chat.userId !== uid) return false;
-  delete db.chats[chatId];
-  persistDb(db);
-  return true;
+export async function deleteUserChat(uid: string, chatId: string): Promise<boolean> {
+  return (await run('DELETE FROM chats WHERE id = ? AND user_id = ?', [chatId, uid])) > 0;
 }
 
-export function setMessageFeedback(
-  uid: string,
-  chatId: string,
-  messageId: string,
-  feedback: 'up' | 'down' | null
-): boolean {
-  const db = loadDb();
-  const chat = db.chats[chatId];
-  if (!chat || chat.userId !== uid) return false;
-  const msg = chat.messages.find((m) => m.id === messageId);
-  if (!msg) return false;
-  msg.feedback = feedback;
-  persistDb(db);
-  return true;
+export function setMessageFeedback(uid: string, chatId: string, messageId: string, feedback: 'up' | 'down' | null): Promise<boolean> {
+  return tx(async (conn) => {
+    const [r] = await rows('SELECT * FROM chats WHERE id = ? AND user_id = ? FOR UPDATE', [chatId, uid], conn);
+    const chat = r ? toChat(r) : null;
+    const msg = chat?.messages.find((m) => m.id === messageId);
+    if (!chat || !msg) return false;
+    msg.feedback = feedback;
+    await saveChat(chat, conn);
+    return true;
+  });
 }
 
-export function listAllSkills(): Skill[] {
-  const db = loadDb();
-  return [...db.skills].sort((a, b) => a.sortOrder - b.sortOrder);
+export async function listAllSkills(): Promise<Skill[]> {
+  return (await rows('SELECT data FROM skills ORDER BY sort_order, id')).map((r) => JSON.parse(r.data) as Skill);
 }
 
-export function createSkill(input: Partial<Skill>): { skill?: Skill; error?: string } {
-  const db = loadDb();
+export async function createSkill(input: Partial<Skill>): Promise<{ skill?: Skill; error?: string }> {
   const titleBn = String(input.titleBn || '').trim().slice(0, 80);
   const promptTemplate = String(input.promptTemplate || '').trim().slice(0, 2000);
   if (!titleBn || !promptTemplate) {
@@ -856,16 +718,14 @@ export function createSkill(input: Partial<Skill>): { skill?: Skill; error?: str
     promptTemplate,
     category,
     enabled: typeof input.enabled === 'boolean' ? input.enabled : true,
-    sortOrder: typeof input.sortOrder === 'number' ? Math.floor(input.sortOrder) : db.skills.length + 1,
+    sortOrder: typeof input.sortOrder === 'number' ? Math.floor(input.sortOrder) : (await listAllSkills()).length + 1,
   };
-  db.skills.push(skill);
-  persistDb(db);
+  await saveSkill(skill);
   return { skill };
 }
 
-export function updateSkill(id: string, input: Partial<Skill>): { skill?: Skill; error?: string } {
-  const db = loadDb();
-  const skill = db.skills.find((s) => s.id === id);
+export async function updateSkill(id: string, input: Partial<Skill>): Promise<{ skill?: Skill; error?: string }> {
+  const skill = (await listAllSkills()).find((s) => s.id === id);
   if (!skill) return { error: 'Skill not found.' };
   const allowedCategories: Skill['category'][] = ['marketing', 'writing', 'learning', 'code', 'business'];
 
@@ -884,82 +744,53 @@ export function updateSkill(id: string, input: Partial<Skill>): { skill?: Skill;
     skill.sortOrder = Math.floor(input.sortOrder);
   }
 
-  persistDb(db);
+  await saveSkill(skill);
   return { skill };
 }
 
-export function deleteSkill(id: string): boolean {
-  const db = loadDb();
-  const before = db.skills.length;
-  db.skills = db.skills.filter((s) => s.id !== id);
-  if (db.skills.length === before) return false;
-  persistDb(db);
-  return true;
+export async function deleteSkill(id: string): Promise<boolean> {
+  return (await run('DELETE FROM skills WHERE id = ?', [id])) > 0;
 }
 
-export function getAdminOverviewStats(): AdminOverviewStats {
-  const db = loadDb();
-  const users = Object.values(db.users);
+export async function getAdminOverviewStats(): Promise<AdminOverviewStats> {
   const today = todayKey();
-  const month = currentMonthKey();
-
-  const last7Days: string[] = [];
+  const days: string[] = [];
   for (let i = 6; i >= 0; i--) {
     const d = new Date();
     d.setUTCDate(d.getUTCDate() - i);
-    last7Days.push(d.toISOString().slice(0, 10));
+    days.push(d.toISOString().slice(0, 10));
   }
-
-  const dailyMap = new Map<string, { date: string; total: number; guest: number; user: number }>();
-  for (const date of last7Days) {
-    dailyMap.set(date, { date, total: 0, guest: 0, user: 0 });
-  }
-
-  const modelCounts = new Map<string, number>();
-  let messagesToday = 0;
-  let guestMessagesToday = 0;
-  let registeredMessagesToday = 0;
-  let monthlyMessagesUsed = 0;
-  let totalEstimatedTokens = 0;
-
-  for (const log of db.usageLogs) {
-    totalEstimatedTokens += log.estimatedTokens;
-    if (log.month === month) monthlyMessagesUsed += 1;
-    if (log.date === today) {
-      messagesToday += 1;
-      if (log.actorType === 'guest') guestMessagesToday += 1;
-      else registeredMessagesToday += 1;
-    }
-    const dayBucket = dailyMap.get(log.date);
-    if (dayBucket) {
-      dayBucket.total += 1;
-      if (log.actorType === 'guest') dayBucket.guest += 1;
-      else dayBucket.user += 1;
-    }
-    modelCounts.set(log.model, (modelCounts.get(log.model) || 0) + 1);
-  }
-
-  const activeUsersToday = users.filter((u) => u.lastSeenAt.slice(0, 10) === today).length;
-  const bannedUsers = users.filter((u) => u.banned).length;
-  const resolved = getResolvedGatewayConfig();
-
+  const [s, resolved, [u], [c], [t], [m], daily, models] = await Promise.all([
+    getSettings(),
+    getResolvedGatewayConfig(),
+    rows('SELECT COUNT(*) total, COALESCE(SUM(last_seen_at >= ?), 0) active, COALESCE(SUM(banned), 0) banned FROM users', [today]),
+    rows('SELECT COUNT(*) total FROM chats'),
+    rows('SELECT COUNT(*) total, COALESCE(SUM(estimated_tokens), 0) tokens FROM usage_logs'),
+    rows('SELECT used FROM monthly_usage WHERE month = ?', [currentMonthKey()]),
+    rows('SELECT day, actor_type, COUNT(*) n FROM usage_logs WHERE day >= ? GROUP BY day, actor_type', [days[0]]),
+    rows('SELECT model, COUNT(*) n FROM usage_logs GROUP BY model ORDER BY n DESC LIMIT 6'),
+  ]);
+  const count = (day: string, type: string) => Number(daily.find((r) => r.day === day && r.actor_type === type)?.n ?? 0);
+  const dailyBreakdown = days.map((date) => {
+    const guest = count(date, 'guest');
+    const user = count(date, 'user');
+    return { date, guest, user, total: guest + user };
+  });
+  const last = dailyBreakdown[6];
   return {
-    totalUsers: users.length,
-    activeUsersToday,
-    bannedUsers,
-    totalChats: Object.keys(db.chats).length,
-    totalMessages: db.usageLogs.length,
-    messagesToday,
-    guestMessagesToday,
-    registeredMessagesToday,
-    monthlyMessagesUsed,
-    monthlyBudgetMessages: db.settings.monthlyBudgetMessages,
-    totalEstimatedTokens,
+    totalUsers: Number(u.total),
+    activeUsersToday: Number(u.active),
+    bannedUsers: Number(u.banned),
+    totalChats: Number(c.total),
+    totalMessages: Number(t.total),
+    messagesToday: last.total,
+    guestMessagesToday: last.guest,
+    registeredMessagesToday: last.user,
+    monthlyMessagesUsed: Number(m?.used ?? 0),
+    monthlyBudgetMessages: s.monthlyBudgetMessages,
+    totalEstimatedTokens: Number(t.tokens),
     gatewayConfigured: resolved.source !== 'none',
-    dailyBreakdown: Array.from(dailyMap.values()),
-    modelBreakdown: Array.from(modelCounts.entries())
-      .map(([model, count]) => ({ model, count }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 6),
+    dailyBreakdown,
+    modelBreakdown: models.map((r) => ({ model: r.model, count: Number(r.n) })),
   };
 }
