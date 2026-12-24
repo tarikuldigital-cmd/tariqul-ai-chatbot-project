@@ -5,6 +5,7 @@ config.local.php
 node_modules/
 vendor/
 dist/
+dist-server/
 build/
+.data/
 *.log
-.worktrees

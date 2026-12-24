@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 // Tariq AI - API Router
 header('Content-Type: application/json; charset=utf-8');
 
