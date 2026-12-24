@@ -1,4 +1,4 @@
-﻿# AGENTS.md
+# AGENTS.md
 
 Instructions for any AI coding agent (Claude Code, Codex, Cursor, Gemini, Copilot or other) working in this repository. The detailed specs in `docs/` are in Bangla. This file states the intent in English and wins if it conflicts with them.
 
@@ -6,9 +6,9 @@ Instructions for any AI coding agent (Claude Code, Codex, Cursor, Gemini, Copilo
 
 ## What the owner wants
 
-A free AI chatbot using our own custom routing system (configured via ai.bunferbits.com with multi-provider API keys) on the owner's own domain, under the owner's own brand. Users see one chat box. The backend uses the **FreeLLM router system** (self-hosted or via ai.bunonfabrics.com): it picks OpenAI, Google Gemini or xAI Grok for each question, and can combine several answers into one. Everyone should be able to use it, from someone who has never used AI to a professional developer.
+A free AI chatbot using our own custom routing system (configured via ai.bunonfabrics.com with multi-provider API keys) on the owner's own domain, under the owner's own brand. Users see one chat box. The backend uses the **FreeLLM router system** (self-hosted or via ai.bunonfabrics.com): it picks OpenAI, Google Gemini or xAI Grok for each question, and can combine several answers into one. Everyone should be able to use it, from someone who has never used AI to a professional developer.
 
-Owner: Tarikul Islam. Status: only a starter page and a small PHP API exist, to prove hosting and automatic deployment. The chatbot itself is not built.
+Owner: Tarikul Islam. Status: the chat, Google sign-in, limits, skills, shop tools and admin panel run at `ai.tariqul.digital`. See `ARCHITECTURE.md`.
 
 ## Decided by the owner
 
@@ -21,7 +21,7 @@ Do not change these without asking.
 5. Planned features: voice, image, video, research, MCP connections, ad analysis (Meta, Google, TikTok), agents.
 6. A mobile app follows the website.
 7. Public name: **Tariq AI**, written without a dot. `tariq.ai` belongs to someone else; never link to it or print it.
-8. Stack: **PHP 8 and MySQL**. No PostgreSQL, no Node.js server.
+8. Stack: **Node.js (Express), React and MySQL** (owner, 2026-12-24; replaces the earlier PHP plan). No PostgreSQL.
 9. Production address: `ai.tariqul.digital`. `tariqul.digital` is the owner's portfolio site; do not change it.
 
 ## Proposed, not yet confirmed
@@ -72,23 +72,21 @@ Sensible defaults. Use them, but keep them easy to change, and say so when your 
 
 ## Deployment
 
-`main` → GitHub Actions runs `scripts/test.sh` and `scripts/build-live.sh` → the `live` branch → Hostinger publishes it to `ai.tariqul.digital`.
+Hostinger builds `main` as a Node.js app and publishes it to `ai.tariqul.digital`.
 
-- Merging to `main` is releasing, so checks must pass first.
-- `live` is generated. Never edit it, branch from it or merge it.
-- Only what `build-live.sh` copies becomes public. Docs, SQL, tests and secrets must never be in it; `test.sh` checks this.
-- In Hostinger the Git connection sits on `tariqul.digital` with the target folder `ai` (the subdomain itself is still marked as a Node.js site from an early test). That uses the only auto-deploy slot of `tariqul.digital`, so the portfolio must be published another way.
-- The site folder is `public_html/ai` inside `tariqul.digital`. A deploy of the portfolio that clears `public_html` would delete it: exclude `ai/`.
-- Secrets go in a config file on the server, outside `public_html`, never in the repository.
-- `GET /api/health` must keep answering. Use `/api/stream-test` to check that the host does not buffer streamed answers.
+- Merging to `main` is releasing, so checks must pass first. Afterwards run `./scripts/smoke.sh https://ai.tariqul.digital`.
+- Secrets go in the app's environment variables in Hostinger, never in the repository. Names: `docs/15-agent-credentials-and-patches.md`.
+- `GET /api/health` must keep answering, with `"database":"ok"`.
+- `tariqul.digital` is the portfolio. Never change its files or routing from here.
+- `api/`, `web/`, `db/`, `apps/` and the `live` branch are left over from the PHP plan and are not published.
 
-## PHP and MySQL rules
+## Server and MySQL rules
 
-- `declare(strict_types=1)` in every file. PDO with prepared statements only, `ERRMODE_EXCEPTION`, `utf8mb4`.
+- Parameters in every query, never values joined into SQL. `utf8mb4` everywhere.
 - Every limit and budget change happens in a transaction that locks its row.
 - Do not hold a database connection or lock while waiting for a provider.
-- Passwords with `password_hash`; session cookies `HttpOnly`, `Secure`, `SameSite=Lax`; CSRF check on every write.
-- Never show PHP errors to users; log them without message content.
+- Check the Firebase ID token on the server for every private route. No bypass, not even for development.
+- Never show internal errors to users, and never log message content.
 
 ## Interface rules
 

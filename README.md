@@ -1,21 +1,29 @@
 # Tariq AI
 
-> A free, Bangla-first AI chatbot at `ai.tariqul.digital` powered by our custom FreeLLM router gateway (`ai.bunonfabrics.com`), Firebase Auth/Firestore, and Google Drive backup.
+সহজ বাংলায় ফ্রি এআই চ্যাটবট: [ai.tariqul.digital](https://ai.tariqul.digital)
 
-## Stack & Architecture
-- **Frontend**: React + Vite + Tailwind CSS (`apps/web`)
-- **Backend / Server**: Node.js (`server.js`)
-- **Database & Auth**: Firebase Firestore & Firebase Auth
-- **AI Gateway**: FreeLLM Router (`ai.bunonfabrics.com/v1/chat/completions`)
+| অংশ | প্রযুক্তি |
+|---|---|
+| ওয়েবসাইট | React, Vite, Tailwind CSS (`src/`) |
+| সার্ভার | Node.js 22, Express (`server.ts`, `server/`) |
+| ডাটাবেস | MySQL |
+| লগইন | Firebase Authentication, শুধু Google |
+| এআই | OpenAI-এর মতো API-র গেটওয়ে, বিকল্প Gemini |
 
-## Getting Started
+## নিজের কম্পিউটারে চালানো
 
-1. Install dependencies:
-   ```bash
-   npm install
-   ```
-2. Configure environment variables in `.env` (refer to `.env.example`).
-3. Run development server:
-   ```bash
-   npm run dev
-   ```
+```bash
+npm install
+cp .env.example .env    # মান বসান, এই ফাইল কখনো GitHub-এ দেবেন না
+set -a; . ./.env; set +a
+npm run dev             # http://localhost:3000
+```
+
+## আরও পড়ুন
+
+- [ARCHITECTURE.md](ARCHITECTURE.md): কোড কীভাবে সাজানো, সব API
+- [AGENTS.md](AGENTS.md): এআই এজেন্টের নিয়ম
+- [TEAMWORK.md](TEAMWORK.md): দুজনের কাজের ভাগ
+- [docs/15](docs/15-agent-credentials-and-patches.md): সেটিং ও গোপন তথ্যের জায়গা
+
+`main`-এ মিশলেই সাইটে চলে যায়, তাই আগে আলাদা ব্রাঞ্চ ও pull request।

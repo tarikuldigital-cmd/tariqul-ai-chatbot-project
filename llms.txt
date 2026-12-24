@@ -1,6 +1,6 @@
 # Tariq AI
 
-> A free, Bangla-first AI chatbot at ai.tariqul.digital (not live yet). One chat box; a backend router sends each question to OpenAI, Gemini or Grok, or merges several answers. For everyone from first-time AI users to professional developers. Status: planning, no application code yet.
+> A free, Bangla-first AI chatbot at ai.tariqul.digital (live). One chat box; a backend router sends each question to OpenAI, Gemini or Grok, or merges several answers. For everyone from first-time AI users to professional developers. Built with Node.js, React and MySQL.
 
 Start with AGENTS.md. It is in English, separates owner decisions from proposals, and gives the build order with checks. The detailed specs below are in Bangla. If they conflict, AGENTS.md wins. Model names and prices date from December 2026 and must be verified before use.
 
@@ -8,6 +8,8 @@ Start with AGENTS.md. It is in English, separates owner decisions from proposals
 
 - [AGENTS.md](AGENTS.md): Intent, hard rules, unknowns, and the step-by-step build course
 - [TEAMWORK.md](TEAMWORK.md): How the two agents split work, claim tasks and hand over
+- [ARCHITECTURE.md](ARCHITECTURE.md): The running app: files, API routes, data flow
+- [Settings and credentials](docs/15-agent-credentials-and-patches.md): Environment variables, Firebase, where to change what
 - [llms-full.txt](llms-full.txt): Everything in one file, for agents that can load only one
 - [README](README.md): Short overview in Bangla
 
